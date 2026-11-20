@@ -8,6 +8,7 @@ const THEMES_STORAGE: &str = "aikyatchi-demo-theme";
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Charts,
+    Tables,
     Logs,
     Counters,
     Navigation,
@@ -16,8 +17,9 @@ enum Page {
 }
 
 impl Page {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Charts,
+        Self::Tables,
         Self::Logs,
         Self::Counters,
         Self::Navigation,
@@ -28,6 +30,7 @@ impl Page {
     fn key(self) -> &'static str {
         match self {
             Self::Charts => "charts",
+            Self::Tables => "tables",
             Self::Logs => "logs",
             Self::Counters => "counters",
             Self::Navigation => "navigation",
@@ -39,6 +42,7 @@ impl Page {
     fn title(self) -> &'static str {
         match self {
             Self::Charts => "Charts",
+            Self::Tables => "Tables",
             Self::Logs => "Log views",
             Self::Counters => "Counters",
             Self::Navigation => "Navigation",
@@ -50,6 +54,9 @@ impl Page {
     fn description(self) -> &'static str {
         match self {
             Self::Charts => "Line and column charts for trends, checkpoints, and daily activity.",
+            Self::Tables => {
+                "Compare learning activity in a responsive table with configurable headings and density."
+            }
             Self::Logs => "Compact, readable event streams for dashboards and activity history.",
             Self::Counters => "Animated metrics with independently rolling digits.",
             Self::Navigation => {
@@ -89,6 +96,7 @@ fn nav_items() -> Vec<NavItem> {
     Page::ALL.into_iter().map(|page| {
         NavItem::new(page.key(), page.title(), format!("#{}", page.key())).with_icon(match page {
             Page::Charts => || icon("M3 4v16h18M6 14l4-4 4 2 6-6"),
+            Page::Tables => || icon("M3 5h18v14H3zM3 10h18M3 14.5h18M10 10v9"),
             Page::Logs => || icon("M8 5h12M8 12h12M8 19h12M4 5h.01M4 12h.01M4 19h.01"),
             Page::Counters => || icon("M4 7h3v10M4 17h6M14 8c1-1.5 5-1.7 5 1 0 3-4 4-5 8h6"),
             Page::Navigation => || icon("M3 5h18v14H3zM9 5v14M5.5 9h1M5.5 12h1"),
@@ -156,6 +164,7 @@ fn App() -> impl IntoView {
                     </header>
                     {move || match page.get() {
                         Page::Charts => view! { <examples::Charts /> }.into_any(),
+                        Page::Tables => view! { <examples::Tables /> }.into_any(),
                         Page::Logs => view! { <examples::Logs /> }.into_any(),
                         Page::Counters => view! { <examples::Counters /> }.into_any(),
                         Page::Navigation => view! { <examples::Navigation fragment=fragment /> }.into_any(),

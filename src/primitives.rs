@@ -62,7 +62,8 @@ impl ButtonSize {
 /// A native button. Set `pressed` for a toggle and `disabled` for unavailable actions.
 #[component]
 pub fn Button(
-    children: Children,
+    #[prop(optional)] children: Option<Children>,
+    #[prop(optional, into)] icon: Option<ViewFn>,
     #[prop(optional)] variant: ButtonVariant,
     #[prop(optional)] size: ButtonSize,
     #[prop(optional)] kind: ButtonType,
@@ -72,14 +73,16 @@ pub fn Button(
     #[prop(optional, into)] accessible_label: Option<String>,
     #[prop(optional, into)] class: String,
 ) -> impl IntoView {
+    let icon_only = (icon.is_some() && children.is_none()).then_some("");
     view! {
         <button type=kind.name() class=format!("ak-button {class}")
-            data-variant=variant.name() data-size=size.name()
+            data-variant=variant.name() data-size=size.name() data-icon-only=icon_only
             disabled=move || disabled.get()
             aria-label=accessible_label
             aria-pressed=move || pressed.map(|value| if value.get() { "true" } else { "false" })
             on:click=move |event| { if let Some(callback) = on_press { callback.run(event); } }>
-            {children()}
+            {icon.map(|icon| view! { <span class="ak-button-icon" aria-hidden="true">{icon.run()}</span> })}
+            {children.map(|children| children())}
         </button>
     }
 }
@@ -200,5 +203,53 @@ pub fn EmptyState(
             {description.map(|text| view! { <p>{text}</p> })}
             {children.map(|content| content())}
         </div>
+    }
+}
+
+/// A styled native checkbox. Set `checked` and `on_change` to bind app state.
+#[component]
+pub fn Checkbox(
+    #[prop(into)] label: String,
+    #[prop(optional, into)] name: Option<String>,
+    #[prop(default = "on".into(), into)] value: String,
+    #[prop(optional, into)] checked: Signal<bool>,
+    #[prop(optional, into)] indeterminate: Signal<bool>,
+    #[prop(optional, into)] disabled: Signal<bool>,
+    #[prop(optional)] required: bool,
+    #[prop(optional)] on_change: Option<Callback<bool>>,
+    #[prop(optional, into)] icon: Option<ViewFn>,
+    #[prop(optional, into)] class: String,
+) -> impl IntoView {
+    view! {
+        <label class=format!("ak-checkbox {class}")>
+            <span class="ak-check-control">
+                <input class="ak-check-input" type="checkbox" name=name value=value
+                    checked=move || checked.get() prop:checked=move || checked.get()
+                    prop:indeterminate=move || indeterminate.get()
+                    disabled=move || disabled.get() required=required
+                    on:change=move |event| {
+                        if let Some(callback) = on_change { callback.run(event_target_checked(&event)); }
+                    } />
+                <CheckMark icon=icon />
+            </span>
+            <span>{label}</span>
+        </label>
+    }
+}
+
+#[component]
+pub(crate) fn CheckMark(#[prop(optional_no_strip)] icon: Option<ViewFn>) -> impl IntoView {
+    view! {
+        <span class="ak-check-box" aria-hidden="true">
+            <span class="ak-check-dash"></span>
+            <span class="ak-check-glyph">
+                {icon.map(|icon| icon.run()).unwrap_or_else(|| view! {
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m3.5 8 3 3 6-6" />
+                    </svg>
+                }.into_any())}
+            </span>
+        </span>
     }
 }

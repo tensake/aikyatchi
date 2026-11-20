@@ -1,3 +1,4 @@
+use crate::{Table, TableDensity, TableHeader, TableOptions};
 use leptos::prelude::*;
 use serde::Serialize;
 use std::{collections::HashSet, fmt::Write};
@@ -64,14 +65,20 @@ pub struct ChartOptions {
     pub maximum: Option<f64>,
     pub include_zero: bool,
     pub show_grid: bool,
+    /// Draws a distinct zero line when zero is in the Y domain.
+    pub show_zero_line: bool,
     pub show_points: bool,
     pub show_fill: bool,
     pub interactive: bool,
+    pub show_hover_dot: bool,
     pub show_data_table: bool,
     pub curve: LineCurve,
     /// A CSS color or custom property, such as `var(--ak-secondary)`.
     pub color: String,
     pub annotation_color: String,
+    /// Optional separate color for values below zero in a column chart.
+    pub negative_color: Option<String>,
+    pub column_opacity: f64,
     /// Height of the plot itself in CSS pixels, excluding axes.
     pub height: u16,
     pub line_width: f64,
@@ -102,13 +109,17 @@ impl Default for ChartOptions {
             maximum: None,
             include_zero: true,
             show_grid: true,
+            show_zero_line: false,
             show_points: false,
             show_fill: true,
             interactive: true,
+            show_hover_dot: true,
             show_data_table: true,
             curve: LineCurve::Smooth,
             color: "var(--ak-accent)".into(),
             annotation_color: "var(--ak-warning)".into(),
+            negative_color: None,
+            column_opacity: 0.75,
             height: 256,
             line_width: 2.0,
             column_width: 0.68,
@@ -157,6 +168,7 @@ struct Mark {
 struct Frame {
     marks: Vec<Mark>,
     baseline: f64,
+    zero_visible: bool,
     width: f64,
     #[serde(skip)]
     ticks: Vec<(f64, String)>,
@@ -280,6 +292,7 @@ fn frame(data: &[ChartPoint], options: &ChartOptions, kind: Kind) -> Frame {
     Frame {
         marks,
         baseline: y(0.0),
+        zero_visible: options.show_zero_line && min <= 0.0 && max >= 0.0,
         width: slot * setting(options.column_width, 0.68, 0.0, 1.0),
         ticks,
     }
@@ -349,6 +362,7 @@ struct ClientFrame<'a> {
     entry_ms: u32,
     update_ms: u32,
     interactive: bool,
+    hover_dot: bool,
 }
 
 fn chart(
@@ -374,6 +388,7 @@ fn chart(
                     entry_ms: options.entry_ms,
                     update_ms: options.update_ms,
                     interactive: options.interactive,
+                    hover_dot: options.show_hover_dot,
                 })
                 .expect("chart frame is serializable")
             })
@@ -387,20 +402,19 @@ fn chart(
         let markers = frame.marks.iter().map(|mark| {
             view! {
                 {mark.y.filter(|_| kind == Kind::Column).map(|y| view! {
-                    <rect class="ak-chart-column" x=mark.x - frame.width / 2.0
+                    <rect class="ak-chart-column" data-negative=(y > frame.baseline).then_some("") x=mark.x - frame.width / 2.0
                         width=frame.width y=y.min(frame.baseline) height=(y - frame.baseline).abs() rx=radius />
                 })}
                 {mark.y.filter(|_| mark.dot).map(|y| view! {
                     <circle class="ak-chart-dot" cx=mark.x cy=y r="4" />
                 })}
-                {mark.marker.map(|y| view! {
-                    <rect class="ak-chart-annotation" x="-4" y="-4" width="8" height="8" rx="1"
-                        transform=format!("translate({},{y}) rotate(45)", mark.x) />
-                })}
             }
         }).collect_view();
         view! {
             <g>
+                {frame.zero_visible.then(|| view! {
+                    <path class="ak-chart-baseline" d=format!("M0 {}H1000", frame.baseline) />
+                })}
                 {(kind == Kind::Line).then(|| view! {
                     {options.show_fill.then(|| view! { <path class="ak-chart-fill" d=area /> })}
                     <path class="ak-chart-line" d=line stroke-width=line_width />
@@ -409,6 +423,20 @@ fn chart(
             </g>
         }
     }))
+    };
+    let annotations = move || {
+        prepared.with(|frame| {
+            frame
+                .marks
+                .iter()
+                .filter_map(|mark| {
+                    mark.marker.map(|y| view! {
+            <span class="ak-chart-annotation" style:left=format!("{}%", mark.x / WIDTH * 100.0)
+                style:top=format!("{}%", y / HEIGHT * 100.0)></span>
+        })
+                })
+                .collect_view()
+        })
     };
     let y_axis = move || {
         prepared.with(|frame| {
@@ -444,6 +472,8 @@ fn chart(
             data-ak-frame=spec
             style:--ak-chart-color=move || options.read().color.clone()
             style:--ak-chart-annotation=move || options.read().annotation_color.clone()
+            style:--ak-chart-negative=move || options.read().negative_color.clone()
+            style:--ak-chart-column-opacity=move || setting(options.read().column_opacity, 0.75, 0.0, 1.0).to_string()
             style:--ak-chart-height=move || format!("{}px", options.read().height.max(80))>
             {description.map(|text| view! { <figcaption>{text}</figcaption> })}
             <div class="ak-chart-layout">
@@ -460,11 +490,16 @@ fn chart(
                             <g data-ak-static="">{fallback}</g>
                             <g data-ak-series="" data-ak-owned=""></g>
                         </svg>
+                        <div data-ak-static-annotations="" aria-hidden="true">{annotations}</div>
+                        <div data-ak-annotations="" data-ak-owned="" aria-hidden="true"></div>
                         <span class="ak-chart-empty">
                             {move || prepared.with(|frame| (!frame.marks.iter().any(|mark| mark.y.is_some() || mark.marker.is_some()))
                                 .then(|| options.read().empty_message.clone()))}
                         </span>
                         <div class="ak-chart-guide" data-ak-guide="" hidden></div>
+                        {(kind == Kind::Line).then(|| view! {
+                            <span class="ak-chart-hover-dot" data-ak-hover-dot="" aria-hidden="true" hidden></span>
+                        })}
                         <div class="ak-chart-tooltip" data-ak-tooltip="" data-ak-owned="" aria-hidden="true" hidden></div>
                         <span class="ak-visually-hidden" data-ak-chart-status="" data-ak-owned="" role="status"></span>
                     </div>
@@ -475,12 +510,11 @@ fn chart(
             {move || show_table.get().then(|| view! {
                 <details class="ak-chart-data">
                     <summary>"View chart data"</summary>
-                    <div class="ak-table-wrap">
-                        <table class="ak-table" aria-label=label_for_table.clone()>
-                            <thead><tr><th scope="col">"Category"</th><th scope="col">"Value"</th><th scope="col">"Details"</th></tr></thead>
-                            <tbody>{table}</tbody>
-                        </table>
-                    </div>
+                    <Table label=label_for_table.clone()
+                        options=TableOptions { header: TableHeader::Plain, density: TableDensity::Compact, framed: false, ..Default::default() }
+                        head=|| view! { <tr><th scope="col">"Category"</th><th scope="col">"Value"</th><th scope="col">"Details"</th></tr> }>
+                        {table}
+                    </Table>
                 </details>
             })}
         </figure>

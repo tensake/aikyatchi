@@ -1,3 +1,4 @@
+use crate::primitives::CheckMark;
 use leptos::prelude::*;
 use std::{fmt, str::FromStr};
 
@@ -187,15 +188,18 @@ pub fn ThemeSelector(
                         <span class="ak-theme-family">{theme.family()}</span>
                         <strong>{theme.label()}</strong>
                     </span>
-                    <input type="radio" name=name.clone()
-                        value=form_value.map_or_else(|| theme.key(), |format| format(theme))
-                        checked=move || selected.get() == theme
-                        prop:checked=move || selected.get() == theme
-                        on:change=move |event| {
-                            if event_target_checked(&event) && let Some(callback) = on_change {
-                                callback.run(theme);
-                            }
-                        } />
+                    <span class="ak-check-control">
+                        <input class="ak-check-input" type="radio" name=name.clone()
+                            value=form_value.map_or_else(|| theme.key(), |format| format(theme))
+                            checked=move || selected.get() == theme
+                            prop:checked=move || selected.get() == theme
+                            on:change=move |event| {
+                                if event_target_checked(&event) && let Some(callback) = on_change {
+                                    callback.run(theme);
+                                }
+                            } />
+                        <CheckMark icon=None />
+                    </span>
                 </span>
                 <span class="ak-theme-mode">{theme.mode()}</span>
                 {(preview != ThemePreview::None).then(|| view! {

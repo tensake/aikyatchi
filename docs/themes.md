@@ -33,7 +33,7 @@ The Catppuccin and Rosé Pine foreground tokens for filled primary buttons use a
 - The optional `on_change` callback receives the chosen ID. The app updates `selected` and owns persistence.
 - The optional `form_value` maps a theme to a submitted form value. By default, radios submit their canonical keys. Use ordinary form submission on a server-rendered page.
 
-Each card uses a native radio so browser keyboard selection works. The preview is decorative and the theme's label and mode remain available as text.
+Each card uses the shared square tick indicator over a native radio so browser keyboard selection works. The preview is decorative and the theme's label and mode remain available as text.
 
 ## CSS tokens
 
@@ -49,6 +49,8 @@ Override tokens in your app stylesheet after the Aikyatchi stylesheet. Give cust
 | `--ak-font`, `--ak-mono` | Base and monospace font stacks |
 | `--ak-section-padding`, `--ak-theme-card-min`, `--ak-grid-min` | Optional overrides for card padding and responsive minimum widths |
 
+For a single table, set `--ak-table-header-background`, `--ak-table-header-foreground`, or `--ak-table-row-hover` on an app class passed to `Table`. Use `--ak-check-size` and `--ak-check-radius` to style the square controls. Use `--ak-chart-zero` for the graph baseline color and `--ak-chart-marker-size` for the round hover dot and checkpoint diamond.
+
 Chart series and annotation colors, height, and motion times are configured in Rust. To style a single graph with a custom token, set `ChartOptions.color` to a value like `var(--app-immersion)` and define that token on the host scope.
 
 ## Layout and form classes
@@ -59,7 +61,7 @@ Chart series and annotation colors, height, and motion times are configured in R
 | `.ak-cluster` | Wrapping action row |
 | `.ak-grid` | Responsive grid of panels |
 | `.ak-input` | Styled native text input, select, or text area |
-| `.ak-table-wrap`, `.ak-table` | Scrollable table wrapper and styled table |
+| `.ak-table-wrap`, `.ak-table` | Scrollable table wrapper and basic table styles. The `Table` component provides configurable headers, density, borders, and sticky cells. |
 | `.ak-visually-hidden` | Text available to assistive technology |
 
 Use logical spacing and native semantics in app layouts. The stylesheet includes focus-visible states and adapts spatial motion to the system preference.

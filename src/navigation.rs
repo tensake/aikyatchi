@@ -79,7 +79,7 @@ fn navigation(
         .map(|item| {
             view! {
                 <li>
-                    <a href=item.href data-ak-nav-item=""
+                    <a href=item.href draggable="false" data-ak-nav-item=""
                         aria-current=move || (current.read().as_str() == item.key).then_some("page")>
                         {item.icon.map(|icon| view! {
                             <span class="ak-nav-icon" aria-hidden="true">{icon()}</span>

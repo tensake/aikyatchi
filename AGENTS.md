@@ -7,11 +7,12 @@ Aikyatchi provides shared UI for Leptos 0.8 apps. Shinchoku renders on the serve
 | Task | Use |
 | --- | --- |
 | Show a trend, daily deltas, or checkpoints | `LineChart`, `ColumnChart`, `ChartPoint`, `ChartAnnotation` |
+| Show rows with consistent columns | `Table` with native header and body cells |
 | Show recent events or sync history | `LogView` with `LogEntry` rows |
 | Show a metric or a changing number | `Counter` with `CounterOptions` |
 | Build primary navigation or report navigation | `NavList` or `UnderlineNav` with real links |
 | Trigger an action or go to another page | `Button` or `Link` |
-| Structure a report or form | `Section`, `Divider`, `Field`, `.ak-stack`, `.ak-cluster`, `.ak-grid` |
+| Structure a report or form | `Section`, `Divider`, `Field`, `Checkbox`, `.ak-stack`, `.ak-cluster`, `.ak-grid` |
 | Show a result, inline status, or empty list | `Badge`, `Notice`, `EmptyState` |
 | Apply or choose a theme | `ThemeScope`, `ThemeSelector`, `ThemeId` |
 
@@ -21,7 +22,7 @@ Read [the component reference](docs/components.md) for inputs and defaults, [the
 
 - `src/lib.rs` exports the components, options, and embedded assets.
 - `src/chart.rs` owns chart layout, formatting, and SSR SVG and table output.
-- `src/counter.rs`, `src/navigation.rs`, `src/logs.rs`, `src/theme.rs`, and `src/primitives.rs` own the remaining markup and public types.
+- `src/counter.rs`, `src/navigation.rs`, `src/logs.rs`, `src/theme.rs`, `src/table.rs`, and `src/primitives.rs` own the remaining markup and public types.
 - `assets/aikyatchi.css` holds the palettes, component styles, and motion preferences. Put reusable styles here and keep demo styles in `demo/demo.css`.
 - `assets/aikyatchi.js` enhances existing markup and manages browser-side lifecycles. The Rust markup and the matching data attributes must evolve together.
 - `demo/src/examples.rs` contains runnable examples. `demo/src/main.rs` mounts the shell and wires route and theme state.

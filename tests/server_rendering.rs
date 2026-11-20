@@ -23,6 +23,7 @@ fn progressive_components_have_usable_server_markup() {
                 <form method="post">
                     <ThemeSelector name="theme" selected=ThemeId::CatppuccinMocha
                         themes=ThemeId::MIIRU.to_vec() form_value=legacy_theme_value />
+                    <Checkbox label="Include reviews" name="reviews" checked=true />
                     <Button kind=ButtonType::Submit>"Save appearance"</Button>
                 </form>
             </ThemeScope>
@@ -34,6 +35,9 @@ fn progressive_components_have_usable_server_markup() {
         "aria-current=\"page\"",
         "class=\"ak-chart-dot\"",
         "View chart data",
+        "<caption class=\"ak-visually-hidden\">Reading activity</caption>",
+        "scope=\"col\">Category</th>",
+        "type=\"checkbox\" name=\"reviews\"",
         "12.5 h",
         "type=\"submit\"",
     ] {
@@ -41,14 +45,8 @@ fn progressive_components_have_usable_server_markup() {
     }
     let checked_theme = html
         .split("<input")
-        .find(|input| {
-            input.starts_with(" type=\"radio\"")
-                && input
-                    .split('>')
-                    .next()
-                    .unwrap()
-                    .contains("value=\"catppuccin\"")
-        })
+        .filter_map(|part| part.split('>').next())
+        .find(|input| input.contains("type=\"radio\"") && input.contains("value=\"catppuccin\""))
         .unwrap();
-    assert!(checked_theme.split('>').next().unwrap().contains("checked"));
+    assert!(checked_theme.contains("checked"));
 }

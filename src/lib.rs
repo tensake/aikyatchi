@@ -11,6 +11,7 @@ mod counter;
 mod logs;
 mod navigation;
 mod primitives;
+mod table;
 mod theme;
 
 pub use chart::*;
@@ -18,6 +19,7 @@ pub use counter::*;
 pub use logs::*;
 pub use navigation::*;
 pub use primitives::*;
+pub use table::*;
 pub use theme::*;
 
 /// Contents of the scoped component stylesheet. Can also be served as a static file.

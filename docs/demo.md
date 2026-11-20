@@ -20,10 +20,11 @@ The WebAssembly binary and CLI must use the same `wasm-bindgen` version from the
 | Page | What to try | Source |
 | --- | --- | --- |
 | `#charts` | Change the range, switch to a step line, move within a date slot, focus the plot and use arrow keys, or open the table. | [Charts](../demo/src/examples.rs) |
+| `#tables` | Switch among three header treatments, toggle striped and compact rows, and scroll to see the sticky headings. | [Tables](../demo/src/examples.rs) |
 | `#logs` | Filter by source or select Other to see the empty state. | [Logs](../demo/src/examples.rs) |
 | `#counters` | Increase, decrease, and reset raw, decimal, grouped, and padded metrics. | [Counters](../demo/src/examples.rs) |
 | `#navigation` | Hover, focus, and click the sample sidebar and report links. | [Navigation](../demo/src/examples.rs) |
-| `#primitives` | Toggle Pin example and move through the form controls with the keyboard. | [Primitives](../demo/src/examples.rs) |
+| `#primitives` | Try text and icon buttons, toggle the checkboxes, and move through the form controls with the keyboard. | [Primitives](../demo/src/examples.rs) |
 | `#themes` | Switch to a light palette, revisit the charts, and reload to see the stored selection. | [Themes and demo shell](../demo/src/main.rs) |
 
 The demo uses sample learning activity. Theme selection is stored in browser local storage.

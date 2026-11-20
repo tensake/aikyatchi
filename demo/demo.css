@@ -177,3 +177,14 @@ body { margin: 0; }
   .demo-topbar { min-height: 2.9rem; }
   .demo-page-heading { margin-block-end: 1.25rem; }
 }
+
+.demo-table-options {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  column-gap: 1.4rem;
+  row-gap: .35rem;
+  margin-block-end: .9rem;
+}
+.demo-table-options select { min-inline-size: 8rem; }
+.demo-check-options { display: flex; flex-wrap: wrap; column-gap: 1.25rem; }

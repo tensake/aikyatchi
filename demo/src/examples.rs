@@ -53,7 +53,11 @@ pub fn Charts() -> impl IntoView {
         },
         minimum: Some(-3.0),
         maximum: Some(3.0),
-        color: "var(--ak-success)".into(),
+        color: "color-mix(in srgb, var(--ak-success) 64%, #071c17)".into(),
+        negative_color: Some("color-mix(in srgb, var(--ak-danger) 77%, #92303e)".into()),
+        show_zero_line: true,
+        column_radius: 1.25,
+        column_opacity: 0.94,
         unit: " h".into(),
         ..Default::default()
     };
@@ -285,6 +289,9 @@ pub fn Navigation(fragment: RwSignal<String>) -> impl IntoView {
 #[component]
 pub fn Primitives() -> impl IntoView {
     let pinned = RwSignal::new(false);
+    let include_reviews = RwSignal::new(true);
+    let show_checkpoints = RwSignal::new(false);
+    let favorite = RwSignal::new(true);
     view! {
         <div class="demo-example-stack">
             <Section title="Buttons and links" description="Accent, neutral, outline, ghost, destructive, and toggle states.">
@@ -293,6 +300,10 @@ pub fn Primitives() -> impl IntoView {
                     <Button variant=ButtonVariant::Secondary>"Secondary"</Button>
                     <Button variant=ButtonVariant::Outline>"Outline"</Button>
                     <Button variant=ButtonVariant::Ghost>"Ghost"</Button>
+                    <Button variant=ButtonVariant::Ghost icon=|| super::icon("M12 19V5M5 12h14")>"Add session"</Button>
+                    <Button variant=ButtonVariant::Ghost icon=|| super::icon("m12 3 2.8 5.6 6.2.9-4.5 4.4 1.1 6.1-5.6-2.9-5.6 2.9 1.1-6.1L3 9.5l6.2-.9z")
+                        accessible_label="Favorite this example" pressed=favorite
+                        on_press=Callback::new(move |_| favorite.update(|value| *value = !*value)) />
                     <Button variant=ButtonVariant::Danger>"Delete"</Button>
                     <Button variant=ButtonVariant::Secondary pressed=pinned
                         on_press=Callback::new(move |_| pinned.update(|value| *value = !*value))>
@@ -302,6 +313,18 @@ pub fn Primitives() -> impl IntoView {
                 </div>
                 <Divider />
                 <Link href="https://github.com/kouzan-org/aikyatchi/blob/main/docs/components.md">"Read the component reference"</Link>
+            </Section>
+            <Section title="Checkboxes">
+                <div class="demo-check-options">
+                    <Checkbox label="Include reviews" checked=include_reviews
+                        on_change=Callback::new(move |checked| include_reviews.set(checked)) />
+                    <Checkbox label="Show checkpoints" checked=show_checkpoints
+                        on_change=Callback::new(move |checked| show_checkpoints.set(checked)) />
+                    <Checkbox label="Favorite this example" checked=favorite
+                        icon=|| super::icon("m12 3 2.8 5.6 6.2.9-4.5 4.4 1.1 6.1-5.6-2.9-5.6 2.9 1.1-6.1L3 9.5l6.2-.9z")
+                        on_change=Callback::new(move |checked| favorite.set(checked)) />
+                    <Checkbox label="Sync in progress" disabled=true />
+                </div>
             </Section>
             <div class="ak-grid">
                 <Section title="Form fields">
@@ -327,5 +350,128 @@ pub fn Primitives() -> impl IntoView {
                 </Section>
             </div>
         </div>
+    }
+}
+
+#[component]
+pub fn Tables() -> impl IntoView {
+    let header = RwSignal::new(TableHeader::Tinted);
+    let striped = RwSignal::new(true);
+    let compact = RwSignal::new(false);
+    let options = Signal::derive(move || TableOptions {
+        header: header.get(),
+        density: if compact.get() {
+            TableDensity::Compact
+        } else {
+            TableDensity::Comfortable
+        },
+        striped: striped.get(),
+        sticky_header: true,
+        sticky_row_headers: true,
+        min_width: Some("37rem".into()),
+        max_height: Some("18rem".into()),
+        ..Default::default()
+    });
+    let sessions = [
+        (
+            "Fri, Nov 20",
+            "Listening",
+            "Miiru",
+            76,
+            "Synced",
+            Tone::Success,
+        ),
+        (
+            "Thu, Nov 19",
+            "Reading",
+            "Shinchoku",
+            42,
+            "Synced",
+            Tone::Success,
+        ),
+        (
+            "Wed, Nov 18",
+            "Reviews",
+            "Anki",
+            18,
+            "Synced",
+            Tone::Success,
+        ),
+        (
+            "Tue, Nov 17",
+            "Listening",
+            "Miiru",
+            54,
+            "Pending",
+            Tone::Warning,
+        ),
+        (
+            "Mon, Nov 16",
+            "Reading",
+            "Shinchoku",
+            32,
+            "Synced",
+            Tone::Success,
+        ),
+        (
+            "Sun, Nov 15",
+            "Listening",
+            "Miiru",
+            48,
+            "Synced",
+            Tone::Success,
+        ),
+        (
+            "Sat, Nov 14",
+            "Reviews",
+            "Anki",
+            14,
+            "Synced",
+            Tone::Success,
+        ),
+    ];
+    view! {
+        <Section title="Weekly learning activity" description="Session duration and sync status by day.">
+            <div class="demo-table-options">
+                <Field label="Table header">
+                    <select class="ak-input" on:change=move |event| header.set(match event_target_value(&event).as_str() {
+                        "plain" => TableHeader::Plain,
+                        "accent" => TableHeader::Accent,
+                        _ => TableHeader::Tinted,
+                    })>
+                        <option value="tinted">"Tinted"</option>
+                        <option value="plain">"Plain"</option>
+                        <option value="accent">"Accent"</option>
+                    </select>
+                </Field>
+                <div class="demo-check-options">
+                    <Checkbox label="Striped rows" checked=striped on_change=Callback::new(move |value| striped.set(value)) />
+                    <Checkbox label="Compact rows" checked=compact on_change=Callback::new(move |value| compact.set(value)) />
+                </div>
+            </div>
+            <Table label="Weekly learning activity" options=options
+                head=|| view! {
+                    <tr>
+                        <th scope="col">"Date"</th>
+                        <th scope="col">"Activity"</th>
+                        <th scope="col">"Source"</th>
+                        <th scope="col" data-align="end">"Duration"</th>
+                        <th scope="col">"Status"</th>
+                    </tr>
+                }
+                foot=|| view! {
+                    <tr><th scope="row" colspan="3">"Total"</th><td data-align="end">"4 h 44 m"</td><td></td></tr>
+                }>
+                {sessions.into_iter().map(|(date, activity, source, minutes, status, tone)| view! {
+                    <tr>
+                        <th scope="row" data-nowrap="">{date}</th>
+                        <td>{activity}</td>
+                        <td>{source}</td>
+                        <td data-align="end" data-nowrap="">{format!("{minutes} min")}</td>
+                        <td><Badge tone=tone>{status}</Badge></td>
+                    </tr>
+                }).collect_view()}
+            </Table>
+        </Section>
     }
 }

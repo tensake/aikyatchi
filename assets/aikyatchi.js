@@ -74,6 +74,28 @@ function linePaths(marks, baseline, curve, profile) {
   return { line, area };
 }
 
+function lineYAt(frame, x) {
+  const index = frame.marks.findIndex((mark) => mark.x >= x);
+  const end = frame.marks[index];
+  if (!end) return null;
+  if (end.x === x) return end.y;
+  const start = frame.marks[index - 1];
+  if (start?.y == null || end.y === null) return null;
+  const fraction = (x - start.x) / (end.x - start.x);
+  if (!frame.profile && frame.curve === "step") return start.y;
+  if (!frame.profile && frame.curve === "straight") return mix(start.y, end.y, fraction);
+  const [x1, y1, x2, y2, yEnd] = frame.profile ?? curveProfiles[frame.curve];
+  const cubic = (a, b, c, t) => 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t ** 2 * b + t ** 3 * c;
+  let low = 0, high = 1;
+  // Solve the same cubic drawn by linePaths for this horizontal position.
+  for (let iteration = 0; iteration < 18; iteration++) {
+    const mid = (low + high) / 2;
+    if (cubic(x1, x2, 1, mid) < fraction) low = mid;
+    else high = mid;
+  }
+  return mix(start.y, end.y, cubic(y1, y2, yEnd, (low + high) / 2));
+}
+
 function initialChartFrame(target) {
   return {
     ...target,
@@ -158,12 +180,15 @@ function enhanceChart(root) {
   const plot = root.querySelector("[data-ak-plot]");
   const series = root.querySelector("[data-ak-series]");
   const guide = root.querySelector("[data-ak-guide]");
+  const hoverDot = root.querySelector("[data-ak-hover-dot]");
+  const annotations = root.querySelector("[data-ak-annotations]");
   const tooltip = root.querySelector("[data-ak-tooltip]");
   const status = root.querySelector("[data-ak-chart-status]");
-  if (!plot || !series || !guide || !tooltip || !status) return;
+  if (!plot || !series || !guide || !annotations || !tooltip || !status) return;
   const controller = new AbortController();
   const events = { signal: controller.signal };
   const isLine = root.dataset.akChart === "line";
+  const baseline = svg(series, "path", "ak-chart-baseline");
   const area = isLine ? svg(series, "path", "ak-chart-fill") : null;
   const line = isLine ? svg(series, "path", "ak-chart-line") : null;
   const marksLayer = svg(series, "g", "ak-chart-marks");
@@ -172,9 +197,21 @@ function enhanceChart(root) {
   let pointer = null;
   let keyboardIndex = null;
   let tooltipKey;
+  let hoverX = null;
+
+  function placeHoverDot() {
+    if (!hoverDot) return;
+    const y = hoverX === null || !displayed?.hover_dot ? null : lineYAt(displayed, hoverX);
+    hoverDot.hidden = y === null;
+    if (y === null) return;
+    hoverDot.style.left = `${hoverX / 10}%`;
+    hoverDot.style.top = `${y / 3}%`;
+  }
 
   function draw(frame) {
     displayed = frame;
+    baseline.setAttribute("d", frame.zero_visible ? `M0 ${frame.baseline}H1000` : "");
+    placeHoverDot();
     if (isLine) {
       const paths = linePaths(frame.marks, frame.baseline, frame.curve, frame.profile);
       attrs(line, { d: paths.line, "stroke-width": frame.line_width });
@@ -198,23 +235,29 @@ function enhanceChart(root) {
           ? svg(item.group, "circle", "ak-chart-dot")
           : svg(item.group, "rect", "ak-chart-column");
         if (isLine) attrs(item.value, { cx: mark.x, cy: mark.y, r: 4 });
-        else attrs(item.value, {
-          x: mark.x - frame.width / 2,
-          y: Math.min(mark.y, frame.baseline),
-          width: frame.width,
-          height: Math.abs(mark.y - frame.baseline),
-          rx: frame.radius,
-        });
+        else {
+          item.value.toggleAttribute("data-negative", mark.y > frame.baseline);
+          attrs(item.value, {
+            x: mark.x - frame.width / 2,
+            y: Math.min(mark.y, frame.baseline),
+            width: frame.width,
+            height: Math.abs(mark.y - frame.baseline),
+            rx: frame.radius,
+          });
+        }
       } else if (item.value) {
         item.value.remove();
         item.value = null;
       }
       if (mark.marker !== null) {
-        item.marker ??= svg(item.group, "rect", "ak-chart-annotation");
-        attrs(item.marker, {
-          x: -4, y: -4, width: 8, height: 8, rx: 1,
-          transform: `translate(${mark.x},${mark.marker}) rotate(45)`,
-        });
+        if (!item.marker) {
+          item.marker = document.createElement("span");
+          item.marker.className = "ak-chart-annotation";
+          annotations.append(item.marker);
+        }
+        item.marker.style.left = `${mark.x / 10}%`;
+        item.marker.style.top = `${mark.marker / 3}%`;
+        item.marker.style.opacity = mark.opacity ?? 1;
       } else if (item.marker) {
         item.marker.remove();
         item.marker = null;
@@ -223,6 +266,7 @@ function enhanceChart(root) {
     for (const [key, item] of nodes) {
       if (!present.has(key)) {
         item.group.remove();
+        item.marker?.remove();
         nodes.delete(key);
       }
     }
@@ -230,6 +274,8 @@ function enhanceChart(root) {
 
   function hide() {
     guide.hidden = tooltip.hidden = true;
+    hoverX = null;
+    placeHoverDot();
     tooltipKey = undefined;
     status.textContent = "";
   }
@@ -267,6 +313,8 @@ function enhanceChart(root) {
     }
     guide.hidden = tooltip.hidden = false;
     guide.style.left = `${x}px`;
+    hoverX = fraction === null ? mark.x : fraction * 1000;
+    placeHoverDot();
     const popup = tooltip.getBoundingClientRect();
     const left = x + popup.width + 14 <= rect.width ? x + 14 : x - popup.width - 14;
     const top = y + popup.height + 12 <= rect.height ? y + 12 : y - popup.height - 12;
@@ -351,6 +399,7 @@ function enhanceChart(root) {
     resize.disconnect();
     cancel();
     series.replaceChildren();
+    annotations.replaceChildren();
     plot.removeAttribute("tabindex");
     plot.removeAttribute("aria-description");
     root.removeAttribute("data-ak-enhanced");
@@ -564,7 +613,7 @@ export function updateChart(current, next) {
     || !next.hasAttribute("data-ak-frame")) return false;
 
   const shared = [
-    ".ak-chart-y-axis", ".ak-chart-x-axis", ".ak-chart-grid", "[data-ak-static]", ".ak-chart-empty",
+    ".ak-chart-y-axis", ".ak-chart-x-axis", ".ak-chart-grid", "[data-ak-static]", "[data-ak-static-annotations]", ".ak-chart-empty",
   ].map((selector) => [current.querySelector(selector), next.querySelector(selector)]);
   const plot = current.querySelector("[data-ak-plot]");
   const nextPlot = next.querySelector("[data-ak-plot]");
