@@ -1,0 +1,65 @@
+# Themes and styling
+
+`ThemeScope` sets the stylesheet scope and applies the current `ThemeId`. A static ID is sufficient for server routes. Supply a signal for live changes in a client or hydrated app. You can scope different parts of the same document independently.
+
+```rust
+let theme = RwSignal::new(ThemeId::System);
+view! {
+    <ThemeScope theme=theme>
+        <ThemeSelector name="appearance" selected=theme
+            on_change=Callback::new(move |choice: ThemeId| theme.set(choice)) />
+    </ThemeScope>
+}
+```
+
+## Palette keys
+
+| Family | Canonical keys |
+| --- | --- |
+| Essentials | `dark`, `light`, `system`, `github`, `tokyo-night`, `gruvbox` |
+| Catppuccin | `catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte` |
+| Rosé Pine | `rose-pine-main`, `rose-pine-moon`, `rose-pine-dawn` |
+
+The default is `dark`. System follows `prefers-color-scheme` through CSS. Get a key with `ThemeId::key()` or parse an existing string with `str::parse::<ThemeId>()`. The aliases `catppuccin` and `rose-pine` resolve to Mocha and Main.
+
+The Catppuccin and Rosé Pine foreground tokens for filled primary buttons use an appropriate background color from the palette. Light themes use contrast-adjusted accents where necessary. A button is still a native button and exposes its disabled, pressed, and focus states.
+
+## Theme selector
+
+`ThemeSelector` requires a radio group `name` and `selected` value or signal. Each selector on the same form needs a distinct name. The `label` defaults to “Theme”. Use `description` for additional context.
+
+- `themes` defaults to all 13 themes in display order. Use `ThemeId::MIIRU`, `ThemeId::SHINCHOKU`, or a vector of selected IDs to limit and reorder the choices.
+- `preview` defaults to `ThemePreview::LayoutAndSwatches`. Use `Layout`, `Swatches`, or `None` for smaller cards.
+- The optional `on_change` callback receives the chosen ID. The app updates `selected` and owns persistence.
+- The optional `form_value` maps a theme to a submitted form value. By default, radios submit their canonical keys. Use ordinary form submission on a server-rendered page.
+
+Each card uses a native radio so browser keyboard selection works. The preview is decorative and the theme's label and mode remain available as text.
+
+## CSS tokens
+
+Override tokens in your app stylesheet after the Aikyatchi stylesheet. Give custom scopes sufficient selector specificity to override the selected palette. Use a CSS class per component instance for individual overrides.
+
+| Tokens | Purpose |
+| --- | --- |
+| `--ak-bg`, `--ak-surface`, `--ak-subtle`, `--ak-border` | App canvas, card surface, secondary surface, and borders |
+| `--ak-text`, `--ak-muted` | Regular text and secondary text |
+| `--ak-accent`, `--ak-secondary`, `--ak-on-accent`, `--ak-accent-soft` | Main and secondary accents, text on filled accents, and selection backgrounds |
+| `--ak-success`, `--ak-warning`, `--ak-danger` | Status colors |
+| `--ak-focus`, `--ak-radius`, `--ak-space` | Focus ring, corner radius, spacing |
+| `--ak-font`, `--ak-mono` | Base and monospace font stacks |
+| `--ak-section-padding`, `--ak-theme-card-min`, `--ak-grid-min` | Optional overrides for card padding and responsive minimum widths |
+
+Chart series and annotation colors, height, and motion times are configured in Rust. To style a single graph with a custom token, set `ChartOptions.color` to a value like `var(--app-immersion)` and define that token on the host scope.
+
+## Layout and form classes
+
+| Class | Use |
+| --- | --- |
+| `.ak-stack` | Vertical layout with a consistent gap |
+| `.ak-cluster` | Wrapping action row |
+| `.ak-grid` | Responsive grid of panels |
+| `.ak-input` | Styled native text input, select, or text area |
+| `.ak-table-wrap`, `.ak-table` | Scrollable table wrapper and styled table |
+| `.ak-visually-hidden` | Text available to assistive technology |
+
+Use logical spacing and native semantics in app layouts. The stylesheet includes focus-visible states and adapts spatial motion to the system preference.

@@ -1,0 +1,49 @@
+# Working on Aikyatchi
+
+Aikyatchi provides shared UI for Leptos 0.8 apps. Shinchoku renders on the server and enhances HTML in the browser. Miiru renders with WebAssembly. Check both when changing component props, style hooks, or browser behavior.
+
+## Find the right component
+
+| Task | Use |
+| --- | --- |
+| Show a trend, daily deltas, or checkpoints | `LineChart`, `ColumnChart`, `ChartPoint`, `ChartAnnotation` |
+| Show recent events or sync history | `LogView` with `LogEntry` rows |
+| Show a metric or a changing number | `Counter` with `CounterOptions` |
+| Build primary navigation or report navigation | `NavList` or `UnderlineNav` with real links |
+| Trigger an action or go to another page | `Button` or `Link` |
+| Structure a report or form | `Section`, `Divider`, `Field`, `.ak-stack`, `.ak-cluster`, `.ak-grid` |
+| Show a result, inline status, or empty list | `Badge`, `Notice`, `EmptyState` |
+| Apply or choose a theme | `ThemeScope`, `ThemeSelector`, `ThemeId` |
+
+Read [the component reference](docs/components.md) for inputs and defaults, [the integration guide](docs/integration.md) for app-specific behavior, and [the theme guide](docs/themes.md) for tokens.
+
+## Repository map
+
+- `src/lib.rs` exports the components, options, and embedded assets.
+- `src/chart.rs` owns chart layout, formatting, and SSR SVG and table output.
+- `src/counter.rs`, `src/navigation.rs`, `src/logs.rs`, `src/theme.rs`, and `src/primitives.rs` own the remaining markup and public types.
+- `assets/aikyatchi.css` holds the palettes, component styles, and motion preferences. Put reusable styles here and keep demo styles in `demo/demo.css`.
+- `assets/aikyatchi.js` enhances existing markup and manages browser-side lifecycles. The Rust markup and the matching data attributes must evolve together.
+- `demo/src/examples.rs` contains runnable examples. `demo/src/main.rs` mounts the shell and wires route and theme state.
+
+## Implementation conventions
+
+- Accept Leptos signals for frequently changing inputs, with `#[prop(into)]` where it lets callers pass owned defaults or signals. Keep content, routing, navigation state, and persistence in the host app.
+- Keep components usable with server-rendered HTML. Use native anchors, controls, forms, and landmarks. Display chart data and the final counter value in the rendered HTML.
+- Use stable chart keys even when filtering, trimming or reordering points. Map missing readings to `None` and keep real zeroes. Keep the same chart instance mounted when changing ranges.
+- Supply meaningful accessible labels. Preserve keyboard focus indicators, native `aria-current` and toggle states, and visible text alongside meaningful colors.
+- Scope styles to `.ak-ui` and use `--ak-*` tokens. Expose a documented prop or custom property when an app needs variation.
+- Respect reduced motion in CSS and browser animation. Update enhancement observers when an instance joins or leaves the document. Keep browser-owned nodes inside the dedicated enhancement containers.
+- Keep the demo using exported components and realistic fixture data. When extending an API, update the documentation and the relevant demo example together.
+
+## Verify changes
+
+```sh
+cargo fmt --all --check
+cargo test --locked --features ssr
+cargo check --locked --target wasm32-unknown-unknown --features hydrate
+cargo check --locked --target wasm32-unknown-unknown -p aikyatchi-demo
+node --check assets/aikyatchi.js
+```
+
+For UI changes, build the demo using the [demo guide](docs/demo.md). Test with keyboard, pointer and a narrow viewport. For motion changes, test reduced motion and rapid updates. For theme changes, check a light palette as well as a dark one. For SSR changes, verify the generated HTML and the native interaction before enabling the enhancer.
