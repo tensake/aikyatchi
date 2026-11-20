@@ -271,10 +271,14 @@ pub fn Navigation(fragment: RwSignal<String>) -> impl IntoView {
     };
     let sidebar = selection("sidebar");
     let reports = selection("reports");
+    let keep_highlight = RwSignal::new(true);
     view! {
         <div class="demo-navigation-grid">
             <Section title="Navigation list" description="A vertical menu with a moving highlight.">
-                <NavList label="Example sidebar" items=items("sidebar") current=sidebar />
+                <NavList label="Example sidebar" items=items("sidebar") current=sidebar
+                    persistent_highlight=keep_highlight />
+                <Checkbox label="Keep the active highlight" checked=keep_highlight
+                    on_change=Callback::new(move |checked| keep_highlight.set(checked)) />
             </Section>
             <Section title="Underline navigation" description="A horizontal menu for changing report pages.">
                 <UnderlineNav label="Example reports" items=items("reports") current=reports />
@@ -296,6 +300,20 @@ pub fn Primitives() -> impl IntoView {
     let favorite = RwSignal::new(true);
     let density = RwSignal::new("comfortable".to_owned());
     let volume = RwSignal::new(65.0_f64);
+    let progress = RwSignal::new(48.0_f64);
+    let spin_paused = RwSignal::new(false);
+    let alternate_spinner = SpinnerOptions {
+        arc_fraction: 0.22,
+        stroke_width: 3.5,
+        clockwise: false,
+        show_label: true,
+        timeline: vec![
+            SpinnerStep::new(0.4, 420, 260),
+            SpinnerStep::new(0.65, 220, 120),
+            SpinnerStep::new(1.0, 300, 260),
+        ],
+        ..Default::default()
+    };
     view! {
         <div class="demo-example-stack">
             <Section title="Buttons and links" description="Accent, neutral, outline, ghost, destructive, and toggle states.">
@@ -334,6 +352,42 @@ pub fn Primitives() -> impl IntoView {
                         options=SliderOptions { step: Some(5.0), ..Default::default() }
                         on_input=Callback::new(move |value| volume.set(value)) />
                     <output class="demo-slider-value">{move || format!("{}%", volume.get())}</output>
+                </Section>
+            </div>
+            <div class="ak-grid">
+                <Section title="Progress bar">
+                    <div class="ak-stack">
+                        <ProgressBar label="Import progress" value=progress
+                            options=ProgressOptions { show_label: true, show_percentage: true, ..Default::default() } />
+                        <div class="ak-cluster">
+                            <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                                disabled=Signal::derive(move || progress.get() <= 0.0)
+                                on_press=Callback::new(move |_| progress.update(|value| *value = (*value - 20.0).max(0.0)))>
+                                "Decrease"
+                            </Button>
+                            <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                                disabled=Signal::derive(move || progress.get() >= 100.0)
+                                on_press=Callback::new(move |_| progress.update(|value| *value = (*value + 20.0).min(100.0)))>
+                                "Increase"
+                            </Button>
+                        </div>
+                    </div>
+                </Section>
+                <Section title="Loading spinner">
+                    <div class="ak-stack">
+                        <div class="demo-spinner-examples">
+                            <LoadingSpinner label="Loading activity" paused=spin_paused
+                                options=SpinnerOptions { show_label: true, ..Default::default() } />
+                            <LoadingSpinner label="Syncing sessions" class="demo-spinner-alternate"
+                                paused=spin_paused options=alternate_spinner />
+                        </div>
+                        <div>
+                            <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                                on_press=Callback::new(move |_| spin_paused.update(|value| *value = !*value))>
+                                {move || if spin_paused.get() { "Resume spinners" } else { "Pause spinners" }}
+                            </Button>
+                        </div>
+                    </div>
                 </Section>
             </div>
             <Section title="Checkboxes">

@@ -85,6 +85,7 @@
 }
 
 .ak-ui {
+  --ak-control-track: color-mix(in srgb, var(--ak-muted) 39%, var(--ak-surface));
   --ak-radius: 9px;
   --ak-space: 1rem;
   --ak-font: Inter, ui-sans-serif, system-ui, sans-serif;
@@ -266,7 +267,9 @@
 .ak-ui .ak-nav[data-ak-nav="pill"] {
   --ak-nav-active-background: var(--ak-nav-selected-background, color-mix(in srgb, var(--ak-accent) 20%, var(--ak-surface)));
 }
-.ak-ui .ak-nav[data-ak-nav="pill"] [aria-current="page"] { background-color: var(--ak-nav-active-background); }
+.ak-ui .ak-nav[data-ak-nav="pill"]:not([data-no-persistent-highlight]) [aria-current="page"] {
+  background-color: var(--ak-nav-active-background);
+}
 .ak-ui .ak-nav[data-ak-nav="pill"]:not([data-ak-enhanced]) [data-ak-nav-item]:not([aria-current]):hover { background: var(--ak-subtle); }
 .ak-ui .ak-nav[data-ak-nav="underline"] [data-ak-nav-item] { border-radius: 0; border-block-end: 2px solid transparent; }
 .ak-ui .ak-nav[data-ak-nav="underline"]:not([data-ak-enhanced]) [aria-current="page"] { border-block-end-color: var(--ak-accent); }
@@ -288,7 +291,7 @@
   background: color-mix(in srgb, var(--ak-accent) 9%, var(--ak-subtle));
 }
 .ak-ui .ak-nav[data-ak-nav="pill"][data-ak-nav-at-current]::before { background-color: var(--ak-nav-active-background); }
-.ak-ui .ak-nav[data-ak-nav="pill"][data-ak-nav-at-current] [aria-current="page"] { background-color: transparent; }
+.ak-ui .ak-nav[data-ak-nav="pill"]:not([data-no-persistent-highlight])[data-ak-nav-at-current] [aria-current="page"] { background-color: transparent; }
 .ak-ui .ak-nav[data-ak-nav="underline"]::before { border-block-end: 2px solid var(--ak-accent); margin-block-start: -2px; }
 @media (prefers-reduced-motion: no-preference) {
   .ak-ui .ak-nav[data-ak-enhanced]::before {
@@ -718,7 +721,7 @@
 .ak-ui .ak-slider-input {
   --ak-track-size: var(--ak-slider-track-size, .38rem);
   --ak-thumb-size: var(--ak-slider-thumb-size, 1rem);
-  --ak-track-color: var(--ak-slider-track, color-mix(in srgb, var(--ak-muted) 39%, var(--ak-surface)));
+  --ak-track-color: var(--ak-slider-track, var(--ak-control-track));
   --ak-thumb-color: var(--ak-slider-thumb, var(--ak-accent));
   appearance: none;
   inline-size: 100%;
@@ -837,4 +840,56 @@
 @media (forced-colors: active) {
   .ak-ui .ak-markdown blockquote::before { border-inline-start: var(--ak-quote-line-width, .22rem) solid CanvasText; }
   .ak-ui .ak-markdown-alert-icon { forced-color-adjust: none; background: CanvasText; }
+}
+
+.ak-ui .ak-progress { display: grid; gap: .55rem; min-inline-size: 0; }
+.ak-ui .ak-progress-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .75rem;
+  font-size: .875rem;
+}
+.ak-ui .ak-progress-caption:empty { display: none; }
+.ak-ui .ak-progress-percentage { margin-inline-start: auto; color: var(--ak-muted); font-variant-numeric: tabular-nums; }
+.ak-ui .ak-progress-track {
+  position: relative;
+  inline-size: 100%;
+  block-size: var(--ak-progress-height, var(--ak-slider-track-size, .38rem));
+  overflow: clip;
+  border-radius: var(--ak-progress-radius, 2rem);
+  background: var(--ak-progress-track, var(--ak-control-track));
+}
+.ak-ui .ak-progress-fill {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 0;
+  inline-size: var(--ak-progress-value, 0%);
+  border-radius: var(--ak-progress-radius, 2rem);
+  background: var(--ak-progress-fill, var(--ak-accent));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ak-ui .ak-progress[data-animate] .ak-progress-fill {
+    transition: inline-size var(--ak-progress-duration, 300ms) var(--ak-progress-easing, cubic-bezier(.2,.7,.2,1));
+  }
+}
+
+.ak-ui .ak-spinner { display: inline-flex; align-items: center; gap: .6rem; }
+.ak-ui .ak-spinner-ring { display: block; flex: none; inline-size: var(--ak-spinner-size, 2.25rem); aspect-ratio: 1; }
+.ak-ui .ak-spinner-ring circle { fill: none; }
+.ak-ui .ak-spinner-track { stroke: var(--ak-spinner-track, var(--ak-control-track)); }
+.ak-ui .ak-spinner-arc {
+  stroke: var(--ak-spinner-color, var(--ak-accent));
+  transform-box: view-box;
+  transform-origin: center;
+  transform: rotate(var(--ak-spinner-start, -90deg));
+}
+.ak-ui .ak-spinner-label { color: var(--ak-muted); font-size: .875rem; }
+
+@media (forced-colors: active) {
+  .ak-ui :is(.ak-progress-track, .ak-progress-fill, .ak-spinner-ring) { forced-color-adjust: none; }
+  .ak-ui .ak-progress-track { background: GrayText; }
+  .ak-ui .ak-progress-fill { background: Highlight; }
+  .ak-ui .ak-spinner-track { stroke: GrayText; }
+  .ak-ui .ak-spinner-arc { stroke: Highlight; }
 }

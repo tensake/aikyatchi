@@ -23,8 +23,8 @@ The WebAssembly binary and CLI must use the same `wasm-bindgen` version from the
 | `#markdown` | Compare the plain quote with the five icon-led alerts. Change header, density, borders, and scrolling for the Markdown and Leptos tables. | [Sample Markdown](../demo/guide.md) and [table options](../demo/src/examples.rs) |
 | `#logs` | Filter by source and watch the list resize, including when you choose Other. | [Logs](../demo/src/examples.rs) |
 | `#counters` | Increase, decrease, and reset raw, decimal, grouped, and padded metrics. | [Counters](../demo/src/examples.rs) |
-| `#navigation` | Hover, focus, and click the sample sidebar and report links. | [Navigation](../demo/src/examples.rs) |
-| `#primitives` | Try text and icon buttons, click or drag the segmented picker, and use the checkboxes and volume slider with the keyboard. | [Primitives](../demo/src/examples.rs) |
+| `#navigation` | Hover, focus, and click the sample links. Toggle the sidebar’s persistent highlight to compare it with the moving pill. | [Navigation](../demo/src/examples.rs) |
+| `#primitives` | Try text and icon buttons, click or drag the segmented picker, adjust progress, and compare or pause the two spinner timelines. Try the checkboxes and volume slider with the keyboard. | [Primitives](../demo/src/examples.rs) |
 | `#themes` | Switch to a light palette, revisit the charts, and reload to see the stored selection. | [Themes and demo shell](../demo/src/main.rs) |
 
 The demo uses sample learning activity. Theme selection is stored in browser local storage.

@@ -49,9 +49,20 @@ pub fn NavList(
     #[prop(into)] current: Signal<String>,
     #[prop(into)] label: String,
     #[prop(optional)] motion: NavMotion,
+    /// Keep the active page's background visible while the moving pill is elsewhere.
+    #[prop(default = true.into(), into)]
+    persistent_highlight: Signal<bool>,
     #[prop(optional, into)] class: String,
 ) -> impl IntoView {
-    navigation(items, current, label, motion, class, "pill")
+    navigation(
+        items,
+        current,
+        label,
+        motion,
+        class,
+        "pill",
+        persistent_highlight,
+    )
 }
 
 /// Horizontal navigation links with a moving underline, for report or settings subpages.
@@ -63,7 +74,15 @@ pub fn UnderlineNav(
     #[prop(optional)] motion: NavMotion,
     #[prop(optional, into)] class: String,
 ) -> impl IntoView {
-    navigation(items, current, label, motion, class, "underline")
+    navigation(
+        items,
+        current,
+        label,
+        motion,
+        class,
+        "underline",
+        true.into(),
+    )
 }
 
 fn navigation(
@@ -73,6 +92,7 @@ fn navigation(
     motion: NavMotion,
     class: String,
     variant: &'static str,
+    persistent_highlight: Signal<bool>,
 ) -> impl IntoView {
     let items = items
         .into_iter()
@@ -93,6 +113,7 @@ fn navigation(
     view! {
         <nav aria-label=label class=format!("ak-nav {class}") data-ak-nav=variant
             data-follow-hover=motion.follow_hover.to_string()
+            data-no-persistent-highlight=move || (!persistent_highlight.get()).then_some("")
             style:--ak-nav-enter=format!("{}ms", motion.entry_ms)
             style:--ak-nav-duration=format!("{}ms", motion.transition_ms)>
             <ul>{items}</ul>

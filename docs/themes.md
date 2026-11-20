@@ -90,3 +90,14 @@ Set these properties on a class passed to the component or on a surrounding them
   --ak-alert-icon-size: 1.1em;
 }
 ```
+
+## Progress and loading tokens
+
+| Tokens | Effect |
+| --- | --- |
+| `--ak-control-track` | Shared neutral track color for sliders, progress bars, and spinners. |
+| `--ak-progress-track`, `--ak-progress-fill` | Progress bar track and fill colors. The fill defaults to the theme accent. |
+| `--ak-progress-height`, `--ak-progress-radius`, `--ak-progress-easing` | Progress track thickness, roundness, and transition easing. |
+| `--ak-spinner-track`, `--ak-spinner-color`, `--ak-spinner-size` | Spinner track color, arc color, and diameter. The arc defaults to the theme accent. |
+
+Set the tokens on a class passed to an individual component or on an ancestor to customize a group. Timing and SVG geometry are configured in the [component options](components.md#loading-spinner).

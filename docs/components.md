@@ -91,7 +91,7 @@ view! {
 }
 ```
 
-`NavList` is the vertical pill variant. `UnderlineNav` is horizontal and accommodates wrapped items. Both accept `items`, `current`, a landmark `label`, and optional `motion`. A `NavItem` contains `key`, `label`, and `href`. Use `with_icon(fn() -> AnyView)` for decorative icons. Set `current` to the route's matching key to mark the anchor as the current page.
+`NavList` is the vertical pill variant. `UnderlineNav` is horizontal and accommodates wrapped items. Both accept `items`, `current`, a landmark `label`, and optional `motion`. A `NavItem` contains `key`, `label`, and `href`. Use `with_icon(fn() -> AnyView)` for decorative icons. Set `current` to the route's matching key to mark the anchor as the current page. `NavList` accepts `persistent_highlight`, which defaults to true and accepts a boolean or signal. Set it to false to hide the fixed background while the moving pill is elsewhere. The active label retains its accent and current-page semantics.
 
 `NavMotion` defaults to hover following, 125 ms entry, and 180 ms movement. Set `follow_hover: false` for focus and selection tracking only. Native anchors handle modified clicks, deep links, and full-page navigation. Keep the landmark mounted across in-page route changes for a continuous transition. Full-page navigation starts a new indicator on the destination page.
 
@@ -156,6 +156,8 @@ Embedded HTML appears as escaped text. Links accept relative destinations, HTTP,
 | --- | --- |
 | `Button` | Accepts text or view children, an `icon=|| view! { … }` prop, or both. `variant` defaults to `Primary` and also supports `Secondary`, `Outline`, `Ghost`, and `Danger`. `size` defaults to `Medium` with `Small` and `Large` available. `kind` defaults to `Button` with `Submit` and `Reset` available. `disabled` and optional `pressed` accept reactive booleans. Use `on_press=Callback::new(…)` for client actions and `accessible_label` for icon-only buttons. |
 | `SegmentedPicker` | Native single-choice radio group with a moving pill. See the example below. |
+| `ProgressBar` | Animated determinate completion with optional visible label and percentage. |
+| `LoadingSpinner` | Indeterminate loading ring with a customizable arc and move-and-pause timeline. |
 | `Slider` | Labeled native range input with a themed track and thumb. Pass a static or reactive `value`. |
 | `Checkbox` | Requires a `label`. Supports reactive `checked`, `disabled`, and `indeterminate` states, optional `name` and `value` for forms, `required`, and `on_change=Callback::new(…)`. Use `icon=|| view! { … }` to replace the tick. |
 | `Link` | Requires children and `href`. Uses the accent color with a small underline on hover and focus. |
@@ -203,3 +205,54 @@ view! {
 ```
 
 `SliderOptions` defaults to a 0–100 range in steps of 1. Set `step: None` for continuous input. The `label` is visible and the optional `name` submits the value in a native form. Use `on_input` for live updates or `on_change` for committed values. `disabled` and `value` accept signals. Style the track and thumb with [CSS tokens](themes.md#picker-slider-and-markdown-tokens).
+
+### Progress bar
+
+```rust
+let done = RwSignal::new(24.0);
+view! {
+    <ProgressBar label="Sessions imported" value=done
+        options=ProgressOptions {
+            max: 40.0,
+            show_label: true,
+            show_percentage: true,
+            ..Default::default()
+        } />
+}
+```
+
+The bar uses a native named progress element for assistive technology. The visual fill moves from its current width to the new value when a signal updates. Values are clamped to 0–`max`. An invalid maximum falls back to 100.
+
+`ProgressOptions` defaults to `max: 100.0`, `animate: true`, and a 300 ms transition. The label and percentage are visually hidden unless enabled. Pass `animate: false` or `transition_ms: 0` for immediate updates. The reduced-motion preference also makes updates immediate. Use [CSS tokens](themes.md#progress-and-loading-tokens) for the track, fill, height, corners, and easing.
+
+### Loading spinner
+
+```rust
+view! {
+    <LoadingSpinner label="Syncing sessions"
+        options=SpinnerOptions {
+            show_label: true,
+            timeline: vec![
+                SpinnerStep::new(0.25, 220, 200),
+                SpinnerStep::new(0.5, 220, 200),
+                SpinnerStep::new(0.75, 220, 200),
+                SpinnerStep::new(1.0, 220, 200),
+            ],
+            ..Default::default()
+        } />
+}
+```
+
+Use the spinner for work with an unknown completion percentage. A named, indeterminate progress element provides its accessible state. The browser module animates the visible SVG arc. Both the static arc and the accessible state are available in server-rendered HTML.
+
+| `SpinnerOptions` | Default | Effect |
+| --- | --- | --- |
+| `arc_fraction` | 0.16 | Fraction of the circle painted with the accent. |
+| `stroke_width`, `rounded` | 3.0, true | Stroke width in SVG viewBox units and whether the arc has rounded ends. |
+| `clockwise`, `start_degrees` | true, −90 | Direction and starting angle. |
+| `show_label` | false | Shows the accessible label beside the ring. |
+| `timeline` | Four quarter turns, 240 ms travel and 200 ms pause each | Ordered move-and-pause steps for one revolution. An empty timeline stays static. |
+
+A `SpinnerStep` targets an absolute fraction of a revolution from 0 to 1. The second and third arguments to `SpinnerStep::new` are travel and pause times in milliseconds. Set `easing` on individual steps. Targets are clamped to forward progress within the revolution. A partial timeline completes the remaining turn smoothly before it repeats. To spin continuously, use one step to 1.0 with zero pause and `SpinnerEasing::Linear`.
+
+The `paused` prop takes a boolean or signal and holds the current arc position. Provide a pause control if a spinner may run alongside other interactive content for a sustained period. The arc stays visible and static under reduced motion. Use [CSS tokens](themes.md#progress-and-loading-tokens) for size and colors.

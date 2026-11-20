@@ -16,6 +16,7 @@ body { margin: 0; }
   border-inline-end: 1px solid var(--ak-border);
   background: var(--ak-surface);
 }
+.demo-shell[data-ak-theme="dark"] .demo-rail { background: var(--ak-bg); }
 .demo-brand {
   display: flex;
   align-items: center;
@@ -175,3 +176,6 @@ body { margin: 0; }
 
 .demo-slider-value { color: var(--ak-muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
 .demo-table-settings summary { width: fit-content; color: var(--ak-muted); cursor: pointer; font-size: .875rem; }
+
+.demo-spinner-examples { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.3rem; }
+.demo-spinner-alternate { --ak-spinner-size: 1.8rem; --ak-spinner-color: var(--ak-secondary); }

@@ -6,7 +6,8 @@ Aikyatchi is a Leptos 0.8 UI library for dashboards, learning trackers, and medi
 - Compact event logs and counters with independently rolling digits
 - Sidebar navigation and report links with moving selection indicators
 - Responsive tables and Markdown documentation with theme-aware GitHub alerts
-- Segmented pickers, sliders, buttons, links, checkboxes, sections, fields, status messages, and layout styles
+- Segmented pickers, sliders, animated progress bars, and configurable loading spinners
+- Buttons, links, checkboxes, sections, fields, status messages, and layout styles
 - A native theme selector with 13 palettes and live previews
 
 ## Use it in a Leptos app

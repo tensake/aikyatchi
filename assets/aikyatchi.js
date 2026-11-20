@@ -691,7 +691,40 @@ function enhanceLog(root) {
   };
 }
 
-const selector = "[data-ak-chart], [data-ak-counter], [data-ak-nav], [data-ak-log]";
+function enhanceSpinner(root) {
+  const arc = root.querySelector("[data-ak-spinner-arc]");
+  if (!arc?.animate) return;
+  const { duration, frames } = JSON.parse(root.dataset.akSpinner);
+  if (!duration) return;
+  const keyframes = frames.map(({ ms, degrees, easing }) => ({
+    offset: ms / duration, transform: `rotate(${degrees}deg)`, easing,
+  }));
+  let animation;
+  function sync() {
+    if (!motion.matches) {
+      animation?.cancel();
+      animation = undefined;
+      return;
+    }
+    animation ??= arc.animate(keyframes, { duration, iterations: Infinity });
+    if (root.hasAttribute("data-ak-spinner-paused")) {
+      if (animation.playState !== "paused") animation.pause();
+    } else if (animation.playState !== "running") {
+      animation.play();
+    }
+  }
+  const observer = new MutationObserver(sync);
+  observer.observe(root, { attributes: true, attributeFilter: ["data-ak-spinner-paused"] });
+  motion.addEventListener("change", sync);
+  sync();
+  return () => {
+    observer.disconnect();
+    motion.removeEventListener("change", sync);
+    animation?.cancel();
+  };
+}
+
+const selector = "[data-ak-chart], [data-ak-counter], [data-ak-nav], [data-ak-log], [data-ak-spinner]";
 const mounted = new WeakMap();
 
 function mount(root) {
@@ -699,6 +732,7 @@ function mount(root) {
   const clean = root.hasAttribute("data-ak-chart") ? enhanceChart(root)
     : root.hasAttribute("data-ak-counter") ? enhanceCounter(root)
     : root.hasAttribute("data-ak-log") ? enhanceLog(root)
+    : root.hasAttribute("data-ak-spinner") ? enhanceSpinner(root)
     : enhanceNav(root);
   if (clean) mounted.set(root, clean);
 }
