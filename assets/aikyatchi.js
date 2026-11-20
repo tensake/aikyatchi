@@ -506,23 +506,30 @@ function enhanceCounter(root) {
 
 function enhanceNav(nav) {
   const underline = nav.dataset.akNav === "underline";
-  const items = () => Array.from(nav.querySelectorAll(":scope > ul > li > [data-ak-nav-item]"));
+  const picker = nav.dataset.akNav === "picker";
+  const itemSelector = "[data-ak-nav-item]";
+  const items = () => Array.from(nav.querySelectorAll(picker
+    ? `:scope > ${itemSelector}` : `:scope > ul > li > ${itemSelector}`));
+  const available = (item) => item && (!picker || !item.querySelector("input:disabled"));
   const controller = new AbortController();
   const events = { signal: controller.signal };
   let pointed, focused, previous;
+  let resetFrame;
   const resize = new ResizeObserver(place);
   resize.observe(nav);
 
   function place() {
     const links = items();
-    const current = links.find((link) => link.getAttribute("aria-current") === "page");
-    const target = [pointed, focused, current].find((link) => links.includes(link));
+    const current = links.find((link) => picker ? link.querySelector("input:checked")
+      : link.getAttribute("aria-current") === "page");
+    const target = [pointed, focused, current].find((item) => available(item) && links.includes(item));
     const hadTarget = Boolean(previous);
     const moved = target !== previous;
     previous = target;
     nav.toggleAttribute("data-ak-nav-at-current", Boolean(target && target === current));
     nav.toggleAttribute("data-ak-nav-visible", Boolean(target));
     if (!target) return;
+    if (picker) nav.style.setProperty("--ak-nav-target-color", target.style.getPropertyValue("--ak-picker-color"));
     const box = target.getBoundingClientRect();
     const container = nav.getBoundingClientRect();
     nav.style.setProperty("--ak-nav-x", `${box.left - container.left - nav.clientLeft + nav.scrollLeft}px`);
@@ -542,22 +549,36 @@ function enhanceNav(nav) {
     }
     place();
   });
-  observer.observe(nav, { attributes: true, attributeFilter: ["aria-current"], childList: true, subtree: true });
+  observer.observe(nav, {
+    attributes: true, attributeFilter: picker ? ["checked", "disabled"] : ["aria-current"],
+    childList: true, subtree: true,
+  });
+  if (picker) {
+    nav.addEventListener("change", place, events);
+    const fieldset = nav.closest("fieldset");
+    observer.observe(fieldset, { attributes: true, attributeFilter: ["disabled"] });
+    fieldset.form?.addEventListener("reset", () => {
+      cancelAnimationFrame(resetFrame);
+      resetFrame = requestAnimationFrame(place);
+    }, events);
+  }
   for (const link of items()) {
     resize.observe(link);
     observed.push(link);
   }
   nav.addEventListener("pointerover", (event) => {
     if (event.pointerType === "touch" || nav.dataset.followHover !== "true") return;
-    const link = event.target.closest("[data-ak-nav-item]");
-    if (link && link !== pointed) {
-      pointed = link;
+    const link = event.target.closest(itemSelector);
+    const next = available(link) ? link : null;
+    if (link && next !== pointed) {
+      pointed = next;
       place();
     }
   }, events);
   nav.addEventListener("pointerleave", () => { pointed = null; place(); }, events);
   nav.addEventListener("focusin", (event) => {
-    focused = event.target.matches(":focus-visible") ? event.target : null;
+    focused = event.target.matches(":focus-visible") ? event.target.closest(itemSelector) : null;
+    if (picker && focused) pointed = null;
     place();
   }, events);
   nav.addEventListener("focusout", () => { focused = null; place(); }, events);
@@ -565,6 +586,7 @@ function enhanceNav(nav) {
   place();
   return () => {
     controller.abort();
+    cancelAnimationFrame(resetFrame);
     resize.disconnect();
     observer.disconnect();
     for (const name of ["data-ak-enhanced", "data-ak-nav-visible", "data-ak-nav-enter", "data-ak-nav-at-current"]) {
@@ -573,13 +595,47 @@ function enhanceNav(nav) {
   };
 }
 
-const selector = "[data-ak-chart], [data-ak-counter], [data-ak-nav]";
+function enhanceLog(root) {
+  const content = root.querySelector("[data-ak-log-content]");
+  const duration = Number(root.dataset.akLog);
+  if (!content || !duration || !root.animate) return;
+  let naturalHeight = content.getBoundingClientRect().height;
+  let animation;
+  function stop() {
+    animation?.cancel();
+    animation = undefined;
+    root.removeAttribute("data-ak-log-resizing");
+  }
+  const resize = new ResizeObserver(() => {
+    const next = content.getBoundingClientRect().height;
+    if (Math.abs(next - naturalHeight) < 0.5) return;
+    const from = animation ? root.getBoundingClientRect().height : naturalHeight;
+    naturalHeight = next;
+    stop();
+    if (!motion.matches || Math.abs(next - from) < 0.5) return;
+    root.setAttribute("data-ak-log-resizing", "");
+    animation = root.animate({ height: [`${from}px`, `${next}px`] }, {
+      duration, easing: "cubic-bezier(.2,.7,.2,1)",
+    });
+    animation.onfinish = stop;
+  });
+  resize.observe(content);
+  motion.addEventListener("change", stop);
+  return () => {
+    resize.disconnect();
+    motion.removeEventListener("change", stop);
+    stop();
+  };
+}
+
+const selector = "[data-ak-chart], [data-ak-counter], [data-ak-nav], [data-ak-log]";
 const mounted = new WeakMap();
 
 function mount(root) {
   if (mounted.has(root)) return;
   const clean = root.hasAttribute("data-ak-chart") ? enhanceChart(root)
     : root.hasAttribute("data-ak-counter") ? enhanceCounter(root)
+    : root.hasAttribute("data-ak-log") ? enhanceLog(root)
     : enhanceNav(root);
   if (clean) mounted.set(root, clean);
 }

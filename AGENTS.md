@@ -7,6 +7,8 @@ Aikyatchi provides shared UI for Leptos 0.8 apps. Shinchoku renders on the serve
 | Task | Use |
 | --- | --- |
 | Show a trend, daily deltas, or checkpoints | `LineChart`, `ColumnChart`, `ChartPoint`, `ChartAnnotation` |
+| Render formatted documentation | `Markdown` with shared table and theme options |
+| Choose a value from a short list or numeric range | `SegmentedPicker` and `Slider` |
 | Show rows with consistent columns | `Table` with native header and body cells |
 | Show recent events or sync history | `LogView` with `LogEntry` rows |
 | Show a metric or a changing number | `Counter` with `CounterOptions` |
@@ -25,6 +27,7 @@ Read [the component reference](docs/components.md) for inputs and defaults, [the
 - `src/counter.rs`, `src/navigation.rs`, `src/logs.rs`, `src/theme.rs`, `src/table.rs`, and `src/primitives.rs` own the remaining markup and public types.
 - `assets/aikyatchi.css` holds the palettes, component styles, and motion preferences. Put reusable styles here and keep demo styles in `demo/demo.css`.
 - `assets/aikyatchi.js` enhances existing markup and manages browser-side lifecycles. The Rust markup and the matching data attributes must evolve together.
+- `src/markdown.rs` parses and escapes Markdown before rendering. `src/picker.rs` and `src/slider.rs` use native form controls.
 - `demo/src/examples.rs` contains runnable examples. `demo/src/main.rs` mounts the shell and wires route and theme state.
 
 ## Implementation conventions

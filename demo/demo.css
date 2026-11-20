@@ -125,20 +125,6 @@ body { margin: 0; }
 .demo-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
 .demo-card-heading h2 { margin: 0; font-size: 1.125rem; letter-spacing: -.022em; }
 .demo-card-heading p { margin: .25rem 0 0; color: var(--ak-muted); font-size: .875rem; }
-.demo-segments {
-  display: flex;
-  gap: .18rem;
-  padding: .2rem;
-  background: var(--ak-bg);
-  border: 1px solid var(--ak-border);
-  border-radius: .5rem;
-}
-.demo-segments .ak-button { min-height: 1.8rem; border-radius: .33rem; color: var(--ak-muted); padding: .3rem .55rem; font-size: .75rem; }
-.demo-shell .demo-segments .ak-button:enabled[aria-pressed="true"] {
-  color: var(--ak-accent);
-  background: var(--ak-accent-soft);
-  border-color: transparent;
-}
 .demo-chart-summary { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .7rem; margin: 1rem 0 .95rem; }
 .demo-chart-summary > div:first-child { display: flex; flex-direction: column; gap: .2rem; }
 .demo-chart-summary strong { font-size: 2rem; line-height: 1.15; letter-spacing: -.045em; font-weight: 700; }
@@ -148,12 +134,10 @@ body { margin: 0; }
 .demo-legend-line { width: .95rem; border-block-start: 2px solid var(--ak-accent); }
 .demo-legend-checkpoint { width: .49rem; height: .49rem; border: 1px solid var(--ak-warning); transform: rotate(45deg); }
 .demo-chart-card { position: relative; }
-.demo-chart-shape { position: absolute; inset-inline-end: var(--ak-section-padding, clamp(1rem, 2.5vw, 1.6rem)); inset-block-end: var(--ak-section-padding, clamp(1rem, 2.5vw, 1.6rem)); }
+.demo-chart-shape { position: absolute; inset-inline-end: var(--ak-section-padding, clamp(1rem, 2.5vw, 1.6rem)); inset-block-end: calc(var(--ak-section-padding, clamp(1rem, 2.5vw, 1.6rem)) - .75rem); }
 .demo-chart-card:has(details[open]) .demo-chart-shape { position: static; margin-block-start: .65rem; }
-.demo-chart-shape label { display: flex; align-items: center; gap: .32rem; color: var(--ak-muted); font-size: .8125rem; }
-.demo-chart-shape input { margin: 0; }
-.demo-filter { min-width: 9rem; }
-.demo-card-heading:has(.demo-filter) { margin-block-end: .8rem; }
+.demo-chart-shape .ak-checkbox { color: var(--ak-muted); font-size: .8125rem; }
+.demo-card-heading:has([name="log-source"]) { margin-block-end: .8rem; }
 .demo-metric .ak-section-header { margin-block-end: .65rem; }
 .demo-metric .ak-section-header h2 { color: var(--ak-muted); font-size: .88rem; letter-spacing: 0; }
 .demo-metric .ak-counter { font-size: clamp(1.65rem, 4vw, 2.55rem); line-height: 1.15; letter-spacing: -.04em; font-weight: 680; }
@@ -188,3 +172,6 @@ body { margin: 0; }
 }
 .demo-table-options select { min-inline-size: 8rem; }
 .demo-check-options { display: flex; flex-wrap: wrap; column-gap: 1.25rem; }
+
+.demo-slider-value { color: var(--ak-muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.demo-table-settings summary { width: fit-content; color: var(--ak-muted); cursor: pointer; font-size: .875rem; }

@@ -23,8 +23,9 @@ The browser module scans initial markup and enhances mounted components as they 
 
 ## Shinchoku
 
-- Use Leptos `ssr` and render with your existing page shell. Load the browser module once in the shell. Client-side Leptos event props require a hydrated build. Plain forms and links work in SSR-only routes.
+- Use Leptos `ssr` and render with your existing page shell. Load the browser module once in the shell. Client-side Leptos event props require a hydrated build. The segmented picker and slider can submit native form values on SSR-only routes. Plain forms and links work in SSR-only routes.
 - Adapt metric series into `ChartPoint` with ISO date keys. Keep unavailable days as `None`. Set the Y limits and unit for percentage or hourly charts. Map checkpoints into `ChartAnnotation` and use `LineCurve::Step` for checkpoint totals if appropriate.
+- Render documentation with `<Markdown source=source />` inside the themed page shell. It provides escaped HTML, GitHub alerts, and Aikyatchi tables directly in the server response.
 - Use `NavList` for the sidebar and `UnderlineNav` for learner reports. Provide actual URLs and derive `current` from the route.
 - Use `ThemeId::SHINCHOKU` for the existing palette set. Parse persisted theme keys with `str::parse::<ThemeId>()`. The aliases `catppuccin` and `rose-pine` still parse. Use `form_value` to preserve the exact strings accepted by a legacy settings endpoint.
 

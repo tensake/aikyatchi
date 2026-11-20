@@ -59,7 +59,7 @@ view! { <LogView entries=vec![synced] label="Recent activity" /> }
 
 `LogView` preserves the order supplied. Filter or sort in the app and update `entries`. Every row needs a unique `key` and `title`. Optional `href` links the title. `time` is display text and `datetime` is the machine-readable counterpart. `detail`, `source`, and `category` are optional. Use category or title text to communicate warning and error states alongside `tone`.
 
-`LogOptions` defaults to `compact: true`, `show_time: true`, `show_source: true`, and `show_category: true`. Set `empty_title` and optional `empty_description` for a custom empty state. The component label defaults to “Activity log”.
+`LogOptions` defaults to `compact: true`, `show_time: true`, `show_source: true`, and `show_category: true`. Set `empty_title` and optional `empty_description` for a custom empty state. The component label defaults to “Activity log”. With the browser module loaded, changes in content height animate by default over 220 ms, including transitions to and from the empty state. Set `animate: false` or `animation_ms: 0` for immediate layout. Reduced motion also uses immediate layout.
 
 ## Counters
 
@@ -123,11 +123,39 @@ view! {
 
 Pass a signal to `options` to switch styles at runtime. Set `data-align="end"` for numbers, `data-align="center"` for centered cells, and `data-nowrap` for values that should stay on one line. The scroll region is keyboard-focusable. The app can supply reactive rows, sort controls, or an empty-state cell spanning the columns.
 
+## Markdown
+
+```rust
+view! {
+    <Markdown source=include_str!("../docs/guide.md")
+        options=MarkdownOptions {
+            table: TableOptions { striped: true, ..Default::default() },
+            ..Default::default()
+        } />
+}
+```
+
+`Markdown` renders CommonMark headings, lists, links, images, blockquotes, and code, plus GitHub tables, task lists, strikethrough, and alerts. Both `source` and `options` take static values or Leptos signals. Tables use the same responsive layout and options as `Table`.
+
+| `MarkdownOptions` | Default | Effect |
+| --- | --- | --- |
+| `table` | `TableOptions::default()` | Sets styling and scrolling for every table in the document. |
+| `table_label`, `visible_table_captions` | “Table”, false | Sets the caption prefix plus a number in document order. The caption is accessible by default and can also be visible. |
+| `table_row_headers` | false | Gives the first body column row-header semantics. Enable it with `table.sticky_row_headers` to pin that column. |
+| `alerts` | true | Enables Note, Tip, Important, Warning, and Caution alerts. |
+| `images` | true | Renders images with supported URLs. Disable to render their alt text. |
+
+Use the GitHub form `> [!NOTE]` on the first line of a quote. The renderer also accepts `> [NOTE]` without the exclamation point. `[ERROR]` and `[!ERROR]` are aliases for the red Caution variant. A quote without a marker gets a neutral rounded rail. See [theme overrides](themes.md#picker-slider-and-markdown-tokens) for quote and alert customization.
+
+Embedded HTML appears as escaped text. Links accept relative destinations, HTTP, HTTPS, and email links. Images accept relative destinations, HTTP, and HTTPS. Task list marks are display-only.
+
 ## Primitives
 
 | API | Props and behavior |
 | --- | --- |
 | `Button` | Accepts text or view children, an `icon=|| view! { … }` prop, or both. `variant` defaults to `Primary` and also supports `Secondary`, `Outline`, `Ghost`, and `Danger`. `size` defaults to `Medium` with `Small` and `Large` available. `kind` defaults to `Button` with `Submit` and `Reset` available. `disabled` and optional `pressed` accept reactive booleans. Use `on_press=Callback::new(…)` for client actions and `accessible_label` for icon-only buttons. |
+| `SegmentedPicker` | Native single-choice radio group with a moving pill. See the example below. |
+| `Slider` | Labeled native range input with a themed track and thumb. Pass a static or reactive `value`. |
 | `Checkbox` | Requires a `label`. Supports reactive `checked`, `disabled`, and `indeterminate` states, optional `name` and `value` for forms, `required`, and `on_change=Callback::new(…)`. Use `icon=|| view! { … }` to replace the tick. |
 | `Link` | Requires children and `href`. Uses the accent color with a small underline on hover and focus. |
 | `Section` | Requires children. Can add `title` and `description`, or let the app supply a custom heading. `flush` removes the card treatment. |
@@ -139,3 +167,36 @@ Pass a signal to `options` to switch styles at runtime. Set `data-align="end"` f
 Use `.ak-input` with text inputs, selects, and text areas. Use native button states for hover, focus, active, and disabled. The theme's `--ak-on-accent` token controls foreground contrast on filled buttons. See [layout and table classes](themes.md#layout-and-form-classes).
 
 A checkbox without a change handler supports regular native forms. For app-managed state, pair `checked` with `on_change`. The callback receives the new boolean. A mixed state uses `indeterminate` and appears after client rendering. Give icon-only buttons an `accessible_label`. Icons in buttons and checkboxes are decorative.
+
+### Segmented picker
+
+```rust
+let range = RwSignal::new("14".to_owned());
+view! {
+    <SegmentedPicker name="chart-range" label="Chart range" selected=range
+        size=ButtonSize::Small
+        items=vec![
+            PickerItem::new("7", "7 days"),
+            PickerItem::new("14", "14 days"),
+            PickerItem::new("30", "30 days").with_color("var(--ak-secondary)"),
+        ]
+        on_change=Callback::new(move |value| range.set(value)) />
+}
+```
+
+Use two to five exclusive choices and give each choice a unique string value. Each picker in the same form needs a distinct `name`. `PickerItem` supports a CSS `color` and optional decorative `icon`, and individual choices can be `disabled`. Use the picker’s `disabled` or `required` props for the entire group. Default size is `Medium`. Use `stretch` to fill the container or `show_label` to show the group legend.
+
+The picker shares `NavMotion` with the navigation components. The highlight moves with hover and keyboard focus with the browser module loaded. Set a selected signal and change callback for application state. In a server-rendered form, render the initial selection and submit the radio value normally. Arrow keys move through enabled options using native radio behavior.
+
+### Slider
+
+```rust
+let volume = RwSignal::new(65.0);
+view! {
+    <Slider name="volume" label="Playback volume" value=volume
+        options=SliderOptions { step: Some(5.0), ..Default::default() }
+        on_input=Callback::new(move |value| volume.set(value)) />
+}
+```
+
+`SliderOptions` defaults to a 0–100 range in steps of 1. Set `step: None` for continuous input. The `label` is visible and the optional `name` submits the value in a native form. Use `on_input` for live updates or `on_change` for committed values. `disabled` and `value` accept signals. Style the track and thumb with [CSS tokens](themes.md#picker-slider-and-markdown-tokens).

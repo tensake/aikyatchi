@@ -65,3 +65,17 @@ Chart series and annotation colors, height, and motion times are configured in R
 | `.ak-visually-hidden` | Text available to assistive technology |
 
 Use logical spacing and native semantics in app layouts. The stylesheet includes focus-visible states and adapts spatial motion to the system preference.
+
+## Picker, slider, and Markdown tokens
+
+Set these properties on a class passed to the component or on a surrounding theme scope.
+
+| Tokens | Effect |
+| --- | --- |
+| `--ak-picker-radius` | Outer and segment corner radius. Use `PickerItem.color` for a particular choice. |
+| `--ak-slider-track`, `--ak-slider-thumb` | Track and thumb colors |
+| `--ak-slider-track-size`, `--ak-slider-thumb-size` | Track thickness and thumb diameter |
+| `--ak-slider-track-radius`, `--ak-slider-thumb-radius` | Track and thumb roundness |
+| `--ak-quote-line`, `--ak-quote-line-width`, `--ak-quote-radius` | Neutral quote rail color, width, and roundness |
+| `--ak-quote-padding`, `--ak-quote-inset`, `--ak-quote-background`, `--ak-quote-text` | Quote spacing, surface, and text |
+| `--ak-alert-note`, `--ak-alert-tip`, `--ak-alert-important`, `--ak-alert-warning`, `--ak-alert-caution` | Alert colors. Defaults use the current theme’s accent, success, secondary, warning, and danger tokens. |

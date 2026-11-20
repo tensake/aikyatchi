@@ -34,6 +34,8 @@ impl LogEntry {
 #[derive(Clone, Debug)]
 pub struct LogOptions {
     pub compact: bool,
+    pub animate: bool,
+    pub animation_ms: u32,
     pub show_time: bool,
     pub show_source: bool,
     pub show_category: bool,
@@ -45,6 +47,8 @@ impl Default for LogOptions {
     fn default() -> Self {
         Self {
             compact: true,
+            animate: true,
+            animation_ms: 220,
             show_time: true,
             show_source: true,
             show_category: true,
@@ -64,6 +68,8 @@ pub fn LogView(
 ) -> impl IntoView {
     let LogOptions {
         compact,
+        animate,
+        animation_ms,
         show_time,
         show_source,
         show_category,
@@ -71,7 +77,9 @@ pub fn LogView(
         empty_description,
     } = options;
     view! {
-        <div class=format!("ak-log {class}") data-compact=compact.then_some("")>
+        <div class=format!("ak-log {class}") data-compact=compact.then_some("")
+            data-ak-log=animate.then_some(animation_ms.to_string())>
+            <div data-ak-log-content="">
             <Show when=move || !entries.read().is_empty() fallback=move || match &empty_description {
                 Some(description) => view! { <EmptyState title=empty_title.clone() description=description.clone() /> }.into_any(),
                 None => view! { <EmptyState title=empty_title.clone() /> }.into_any(),
@@ -106,6 +114,7 @@ pub fn LogView(
                     />
                 </ul>
             </Show>
+            </div>
         </div>
     }
 }

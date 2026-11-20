@@ -22,6 +22,10 @@ fn immersion_point(index: usize) -> ChartPoint {
 #[component]
 pub fn Charts() -> impl IntoView {
     let days = RwSignal::new(14_usize);
+    let ranges = [7, 14, 30]
+        .into_iter()
+        .map(|range| PickerItem::new(range.to_string(), format!("{range} days")))
+        .collect::<Vec<_>>();
     let visible = Signal::derive(move || (30 - days.get()..30).map(immersion_point).collect());
     let total = Signal::derive(move || IMMERSION[30 - days.get()..].iter().sum::<f64>());
     let shape = RwSignal::new(false);
@@ -69,17 +73,12 @@ pub fn Charts() -> impl IntoView {
                         <h2>"Immersion over time"</h2>
                         <p>"Daily listening and reading hours"</p>
                     </div>
-                    <div class="demo-segments" role="group" aria-label="Chart range">
-                        {[7, 14, 30].into_iter().map(|range| {
-                            view! {
-                                <Button size=ButtonSize::Small variant=ButtonVariant::Ghost
-                                    pressed=Signal::derive(move || days.get() == range)
-                                    on_press=Callback::new(move |_| days.set(range))>
-                                    {format!("{range} days")}
-                                </Button>
-                            }
-                        }).collect_view()}
-                    </div>
+                    <SegmentedPicker name="chart-range" label="Chart range" size=ButtonSize::Small
+                        items=ranges
+                        selected=Signal::derive(move || days.get().to_string())
+                        on_change=Callback::new(move |value: String| {
+                            if let Ok(range) = value.parse() { days.set(range); }
+                        }) />
                 </div>
                 <div class="demo-chart-summary">
                     <div>
@@ -95,8 +94,8 @@ pub fn Charts() -> impl IntoView {
                 </div>
                 <LineChart label="Immersion over time" points=visible options=line_options />
                 <div class="demo-chart-shape">
-                    <label><input type="checkbox" prop:checked=move || shape.get()
-                        on:change=move |event| shape.set(event_target_checked(&event)) />"Step line"</label>
+                    <Checkbox label="Step line" checked=shape
+                        on_change=Callback::new(move |checked| shape.set(checked)) />
                 </div>
             </Section>
             <Section title="Day-to-day change" description="Hours gained or lost compared with the previous day">
@@ -191,12 +190,15 @@ pub fn Logs() -> impl IntoView {
         <Section>
             <div class="demo-card-heading">
                 <div><h2>"Recent activity"</h2><p>"Example learning events from multiple sources"</p></div>
-                <Field label="Source" class="demo-filter">
-                    <select class="ak-input" on:change=move |event| filter.set(event_target_value(&event))>
-                        <option>"All events"</option><option>"Miiru"</option><option>"Anki"</option>
-                        <option>"Shinchoku"</option><option>"Other"</option>
-                    </select>
-                </Field>
+                <SegmentedPicker name="log-source" label="Source" size=ButtonSize::Small
+                    items=vec![
+                        PickerItem::new("All events", "All"),
+                        PickerItem::new("Anki", "Anki"),
+                        PickerItem::new("Shinchoku", "Shinchoku"),
+                        PickerItem::new("Miiru", "Miiru"),
+                        PickerItem::new("Other", "Other"),
+                    ]
+                    selected=filter on_change=Callback::new(move |value| filter.set(value)) />
             </div>
             <LogView entries=entries />
         </Section>
@@ -292,6 +294,8 @@ pub fn Primitives() -> impl IntoView {
     let include_reviews = RwSignal::new(true);
     let show_checkpoints = RwSignal::new(false);
     let favorite = RwSignal::new(true);
+    let density = RwSignal::new("comfortable".to_owned());
+    let volume = RwSignal::new(65.0_f64);
     view! {
         <div class="demo-example-stack">
             <Section title="Buttons and links" description="Accent, neutral, outline, ghost, destructive, and toggle states.">
@@ -314,6 +318,23 @@ pub fn Primitives() -> impl IntoView {
                 <Divider />
                 <Link href="https://github.com/kouzan-org/aikyatchi/blob/main/docs/components.md">"Read the component reference"</Link>
             </Section>
+            <div class="ak-grid">
+                <Section title="Segmented picker">
+                    <SegmentedPicker name="demo-density" label="Layout density" selected=density
+                        items=vec![
+                            PickerItem::new("compact", "Compact"),
+                            PickerItem::new("comfortable", "Comfortable"),
+                            PickerItem::new("spacious", "Spacious").with_color("var(--ak-secondary)"),
+                        ]
+                        on_change=Callback::new(move |value| density.set(value)) />
+                </Section>
+                <Section title="Slider">
+                    <Slider label="Playback volume" name="volume" value=volume
+                        options=SliderOptions { step: Some(5.0), ..Default::default() }
+                        on_input=Callback::new(move |value| volume.set(value)) />
+                    <output class="demo-slider-value">{move || format!("{}%", volume.get())}</output>
+                </Section>
+            </div>
             <Section title="Checkboxes">
                 <div class="demo-check-options">
                     <Checkbox label="Include reviews" checked=include_reviews
@@ -354,22 +375,21 @@ pub fn Primitives() -> impl IntoView {
 }
 
 #[component]
-pub fn Tables() -> impl IntoView {
-    let header = RwSignal::new(TableHeader::Tinted);
-    let striped = RwSignal::new(true);
-    let compact = RwSignal::new(false);
-    let options = Signal::derive(move || TableOptions {
-        header: header.get(),
-        density: if compact.get() {
-            TableDensity::Compact
-        } else {
-            TableDensity::Comfortable
-        },
-        striped: striped.get(),
+pub fn Markdown() -> impl IntoView {
+    let settings = RwSignal::new(TableOptions {
+        striped: true,
         sticky_header: true,
         sticky_row_headers: true,
         min_width: Some("37rem".into()),
         max_height: Some("18rem".into()),
+        ..Default::default()
+    });
+    let captions = RwSignal::new(false);
+    let markdown_options = Signal::derive(move || MarkdownOptions {
+        table: settings.get(),
+        table_label: "Session summary".into(),
+        table_row_headers: true,
+        visible_table_captions: captions.get(),
         ..Default::default()
     });
     let sessions = [
@@ -431,25 +451,71 @@ pub fn Tables() -> impl IntoView {
         ),
     ];
     view! {
-        <Section title="Weekly learning activity" description="Session duration and sync status by day.">
+      <div class="demo-example-stack">
+        <Section title="A short learning guide">
+            <aikyatchi::Markdown source=include_str!("../guide.md") />
+        </Section>
+        <Section title="Table styles" description="Try the same table settings on Markdown and native Leptos tables.">
             <div class="demo-table-options">
                 <Field label="Table header">
-                    <select class="ak-input" on:change=move |event| header.set(match event_target_value(&event).as_str() {
-                        "plain" => TableHeader::Plain,
-                        "accent" => TableHeader::Accent,
-                        _ => TableHeader::Tinted,
+                    <select class="ak-input" on:change=move |event| settings.update(|options| {
+                        options.header = match event_target_value(&event).as_str() {
+                            "plain" => TableHeader::Plain,
+                            "accent" => TableHeader::Accent,
+                            _ => TableHeader::Tinted,
+                        };
                     })>
-                        <option value="tinted">"Tinted"</option>
-                        <option value="plain">"Plain"</option>
-                        <option value="accent">"Accent"</option>
+                        <option value="tinted">"Tinted"</option><option value="plain">"Plain"</option><option value="accent">"Accent"</option>
                     </select>
                 </Field>
-                <div class="demo-check-options">
-                    <Checkbox label="Striped rows" checked=striped on_change=Callback::new(move |value| striped.set(value)) />
-                    <Checkbox label="Compact rows" checked=compact on_change=Callback::new(move |value| compact.set(value)) />
-                </div>
+                <Field label="Row density">
+                    <select class="ak-input" on:change=move |event| settings.update(|options| {
+                        options.density = match event_target_value(&event).as_str() {
+                            "compact" => TableDensity::Compact,
+                            "spacious" => TableDensity::Spacious,
+                            _ => TableDensity::Comfortable,
+                        };
+                    })>
+                        <option value="comfortable">"Comfortable"</option><option value="compact">"Compact"</option><option value="spacious">"Spacious"</option>
+                    </select>
+                </Field>
+                <Field label="Cell borders">
+                    <select class="ak-input" on:change=move |event| settings.update(|options| {
+                        options.borders = match event_target_value(&event).as_str() {
+                            "none" => TableBorders::None,
+                            "grid" => TableBorders::Grid,
+                            _ => TableBorders::Rows,
+                        };
+                    })>
+                        <option value="rows">"Rows"</option><option value="none">"None"</option><option value="grid">"Grid"</option>
+                    </select>
+                </Field>
             </div>
-            <Table label="Weekly learning activity" options=options
+            <details class="demo-table-settings">
+                <summary>"More table settings"</summary>
+                <div class="demo-check-options">
+                    <Checkbox label="Striped rows" checked=Signal::derive(move || settings.read().striped)
+                        on_change=Callback::new(move |checked| settings.update(|options| options.striped = checked)) />
+                    <Checkbox label="Highlight on hover" checked=Signal::derive(move || settings.read().hover_rows)
+                        on_change=Callback::new(move |checked| settings.update(|options| options.hover_rows = checked)) />
+                    <Checkbox label="Sticky heading" checked=Signal::derive(move || settings.read().sticky_header)
+                        on_change=Callback::new(move |checked| settings.update(|options| options.sticky_header = checked)) />
+                    <Checkbox label="Sticky first column" checked=Signal::derive(move || settings.read().sticky_row_headers)
+                        on_change=Callback::new(move |checked| settings.update(|options| options.sticky_row_headers = checked)) />
+                    <Checkbox label="Outer border" checked=Signal::derive(move || settings.read().framed)
+                        on_change=Callback::new(move |checked| settings.update(|options| options.framed = checked)) />
+                    <Checkbox label="Minimum width" checked=Signal::derive(move || settings.read().min_width.is_some())
+                        on_change=Callback::new(move |checked: bool| settings.update(|options| options.min_width = checked.then(|| "37rem".into()))) />
+                    <Checkbox label="Limit height" checked=Signal::derive(move || settings.read().max_height.is_some())
+                        on_change=Callback::new(move |checked: bool| settings.update(|options| options.max_height = checked.then(|| "18rem".into()))) />
+                    <Checkbox label="Show Markdown caption" checked=captions
+                        on_change=Callback::new(move |checked| captions.set(checked)) />
+                </div>
+            </details>
+            <h3>"Markdown table"</h3>
+            <aikyatchi::Markdown options=markdown_options source="| Activity | Source | Duration |\n| --- | --- | ---: |\n| Listening | Miiru | 76 min |\n| Reading | Shinchoku | 42 min |\n| Reviews | Anki | 18 min |" />
+            <h3>"Leptos table with status badges"</h3>
+            <Table label="Weekly learning activity" options=settings
                 head=|| view! {
                     <tr>
                         <th scope="col">"Date"</th>
@@ -473,5 +539,6 @@ pub fn Tables() -> impl IntoView {
                 }).collect_view()}
             </Table>
         </Section>
+      </div>
     }
 }

@@ -9,6 +9,16 @@ pub enum TableHeader {
     Accent,
 }
 
+impl TableHeader {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Tinted => "tinted",
+            Self::Accent => "accent",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TableDensity {
     Compact,
@@ -17,12 +27,32 @@ pub enum TableDensity {
     Spacious,
 }
 
+impl TableDensity {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Comfortable => "comfortable",
+            Self::Spacious => "spacious",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TableBorders {
     None,
     #[default]
     Rows,
     Grid,
+}
+
+impl TableBorders {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Rows => "rows",
+            Self::Grid => "grid",
+        }
+    }
 }
 
 /// Scroll and presentation settings for a data table.
@@ -75,15 +105,9 @@ pub fn Table(
     let region_label = label.clone();
     view! {
         <div class=format!("ak-table-wrap ak-data-table {class}") tabindex="0" role="region" aria-label=region_label
-            data-header=move || match options.read().header {
-                TableHeader::Plain => "plain", TableHeader::Tinted => "tinted", TableHeader::Accent => "accent",
-            }
-            data-density=move || match options.read().density {
-                TableDensity::Compact => "compact", TableDensity::Comfortable => "comfortable", TableDensity::Spacious => "spacious",
-            }
-            data-borders=move || match options.read().borders {
-                TableBorders::None => "none", TableBorders::Rows => "rows", TableBorders::Grid => "grid",
-            }
+            data-header=move || options.read().header.name()
+            data-density=move || options.read().density.name()
+            data-borders=move || options.read().borders.name()
             data-striped=move || options.read().striped.then_some("")
             data-hover-rows=move || options.read().hover_rows.then_some("")
             data-sticky-header=move || options.read().sticky_header.then_some("")

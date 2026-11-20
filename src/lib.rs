@@ -9,16 +9,22 @@
 mod chart;
 mod counter;
 mod logs;
+mod markdown;
 mod navigation;
+mod picker;
 mod primitives;
+mod slider;
 mod table;
 mod theme;
 
 pub use chart::*;
 pub use counter::*;
 pub use logs::*;
+pub use markdown::*;
 pub use navigation::*;
+pub use picker::*;
 pub use primitives::*;
+pub use slider::*;
 pub use table::*;
 pub use theme::*;
 
