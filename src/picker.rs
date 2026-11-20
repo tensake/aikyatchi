@@ -6,6 +6,8 @@ pub struct PickerItem {
     pub value: String,
     pub label: String,
     pub color: Option<String>,
+    /// Overrides the selected label color independently of the follower tint.
+    pub selected_color: Option<String>,
     pub disabled: bool,
     pub icon: Option<fn() -> AnyView>,
 }
@@ -16,6 +18,7 @@ impl PickerItem {
             value: value.into(),
             label: label.into(),
             color: None,
+            selected_color: None,
             disabled: false,
             icon: None,
         }
@@ -24,6 +27,12 @@ impl PickerItem {
     #[must_use]
     pub fn with_color(mut self, color: impl Into<String>) -> Self {
         self.color = Some(color.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_selected_color(mut self, color: impl Into<String>) -> Self {
+        self.selected_color = Some(color.into());
         self
     }
 }
@@ -41,6 +50,7 @@ pub fn SegmentedPicker(
     #[prop(optional)] size: ButtonSize,
     #[prop(optional)] show_label: bool,
     #[prop(optional)] stretch: bool,
+    #[prop(default = true)] drag_select: bool,
     #[prop(optional)] required: bool,
     #[prop(optional, into)] disabled: Signal<bool>,
     #[prop(optional, into)] class: String,
@@ -49,7 +59,8 @@ pub fn SegmentedPicker(
         let value = item.value.clone();
         let is_selected = move || selected.read().as_str() == value;
         view! {
-            <label class="ak-picker-option" data-ak-nav-item="" style:--ak-picker-color=item.color>
+            <label class="ak-picker-option" data-ak-nav-item="" style:--ak-picker-color=item.color
+                style:--ak-picker-option-selected=item.selected_color>
                 <input type="radio" class="ak-visually-hidden" name=name.clone()
                     value=item.value checked=is_selected.clone() prop:checked=is_selected
                     disabled=item.disabled required=required
@@ -71,6 +82,7 @@ pub fn SegmentedPicker(
             <div class="ak-nav ak-picker-track" data-ak-nav="picker" data-size=size.name()
                 data-stretch=stretch.then_some("")
                 data-follow-hover=motion.follow_hover.to_string()
+                data-drag-select=drag_select.to_string()
                 style:--ak-nav-enter=format!("{}ms", motion.entry_ms)
                 style:--ak-nav-duration=format!("{}ms", motion.transition_ms)>
                 {items}

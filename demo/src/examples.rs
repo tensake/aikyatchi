@@ -319,12 +319,13 @@ pub fn Primitives() -> impl IntoView {
                 <Link href="https://github.com/kouzan-org/aikyatchi/blob/main/docs/components.md">"Read the component reference"</Link>
             </Section>
             <div class="ak-grid">
-                <Section title="Segmented picker">
+                <Section title="Segmented picker" description="Click an option, or drag across the picker and release.">
                     <SegmentedPicker name="demo-density" label="Layout density" selected=density
                         items=vec![
                             PickerItem::new("compact", "Compact"),
                             PickerItem::new("comfortable", "Comfortable"),
-                            PickerItem::new("spacious", "Spacious").with_color("var(--ak-secondary)"),
+                            PickerItem::new("spacious", "Spacious").with_color("var(--ak-secondary)")
+                                .with_selected_color("var(--ak-success)"),
                         ]
                         on_change=Callback::new(move |value| density.set(value)) />
                 </Section>

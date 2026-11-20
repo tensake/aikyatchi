@@ -72,10 +72,21 @@ Set these properties on a class passed to the component or on a surrounding them
 
 | Tokens | Effect |
 | --- | --- |
-| `--ak-picker-radius` | Outer and segment corner radius. Use `PickerItem.color` for a particular choice. |
+| `--ak-nav-selected-background` | Sidebar selected pill. |
+| `--ak-picker-radius` | Outer and segment corner radius. Use `PickerItem.color` to tint the follower over a specific choice. |
+| `--ak-picker-selected-color` | Selected picker label color for the group. `PickerItem.selected_color` takes priority for one option. |
 | `--ak-slider-track`, `--ak-slider-thumb` | Track and thumb colors |
 | `--ak-slider-track-size`, `--ak-slider-thumb-size` | Track thickness and thumb diameter |
 | `--ak-slider-track-radius`, `--ak-slider-thumb-radius` | Track and thumb roundness |
 | `--ak-quote-line`, `--ak-quote-line-width`, `--ak-quote-radius` | Neutral quote rail color, width, and roundness |
 | `--ak-quote-padding`, `--ak-quote-inset`, `--ak-quote-background`, `--ak-quote-text` | Quote spacing, surface, and text |
 | `--ak-alert-note`, `--ak-alert-tip`, `--ak-alert-important`, `--ak-alert-warning`, `--ak-alert-caution` | Alert colors. Defaults use the current theme’s accent, success, secondary, warning, and danger tokens. |
+| `--ak-alert-icon-size` | Icon width. Icons preserve a square aspect ratio. |
+| `--ak-alert-note-icon`, `--ak-alert-tip-icon`, `--ak-alert-important-icon`, `--ak-alert-warning-icon`, `--ak-alert-caution-icon` | CSS mask images for alert icons. Supply an SVG URL with `url(...)`. Icons inherit the alert color. |
+
+```css
+.docs-markdown {
+  --ak-alert-tip-icon: url("/assets/icons/tip.svg");
+  --ak-alert-icon-size: 1.1em;
+}
+```

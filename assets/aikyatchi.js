@@ -504,6 +504,58 @@ function enhanceCounter(root) {
   };
 }
 
+function pickerDrag(nav, itemAt, preview, events) {
+  let gesture;
+  function stop() {
+    if (!gesture) return;
+    const { id, controller } = gesture;
+    gesture = null;
+    controller.abort();
+    if (nav.hasPointerCapture(id)) nav.releasePointerCapture(id);
+  }
+  nav.addEventListener("dragstart", (event) => event.preventDefault(), events);
+  nav.addEventListener("pointerdown", (down) => {
+    if (gesture || down.button !== 0 || down.pointerType !== "mouse" || !itemAt(down)) return;
+    const controller = new AbortController();
+    const listeners = { signal: controller.signal, capture: true };
+    const id = down.pointerId;
+    gesture = { id, controller, dragging: false };
+    window.addEventListener("pointermove", (event) => {
+      if (event.pointerId !== id) return;
+      if (!gesture.dragging) {
+        if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 4) return;
+        gesture.dragging = true;
+        nav.setPointerCapture(id);
+      }
+      preview(itemAt(event));
+    }, listeners);
+    window.addEventListener("pointerup", (event) => {
+      if (event.pointerId !== id) return;
+      if (gesture.dragging) {
+        const item = itemAt(event);
+        const input = item?.querySelector("input");
+        if (input) {
+          input.focus({ preventScroll: true });
+          input.click();
+        }
+        preview(item);
+      }
+      // Keep capture through pointerup so a drag cannot activate the starting label.
+      controller.abort();
+      gesture = null;
+    }, listeners);
+    const cancel = (event) => {
+      if (event.type !== "blur" && event.pointerId !== id) return;
+      if (gesture.dragging) preview(null);
+      stop();
+    };
+    window.addEventListener("pointercancel", cancel, listeners);
+    nav.addEventListener("lostpointercapture", cancel, listeners);
+    window.addEventListener("blur", cancel, listeners);
+  }, events);
+  return stop;
+}
+
 function enhanceNav(nav) {
   const underline = nav.dataset.akNav === "underline";
   const picker = nav.dataset.akNav === "picker";
@@ -515,6 +567,7 @@ function enhanceNav(nav) {
   const events = { signal: controller.signal };
   let pointed, focused, previous;
   let resetFrame;
+  let stopDrag;
   const resize = new ResizeObserver(place);
   resize.observe(nav);
 
@@ -555,6 +608,15 @@ function enhanceNav(nav) {
   });
   if (picker) {
     nav.addEventListener("change", place, events);
+    if (nav.dataset.dragSelect === "true") {
+      stopDrag = pickerDrag(nav, (event) => {
+        const item = document.elementFromPoint(event.clientX, event.clientY)?.closest(itemSelector);
+        return item?.parentElement === nav && available(item) ? item : null;
+      }, (item) => {
+        pointed = item;
+        place();
+      }, events);
+    }
     const fieldset = nav.closest("fieldset");
     observer.observe(fieldset, { attributes: true, attributeFilter: ["disabled"] });
     fieldset.form?.addEventListener("reset", () => {
@@ -585,6 +647,7 @@ function enhanceNav(nav) {
   nav.toggleAttribute("data-ak-enhanced", true);
   place();
   return () => {
+    stopDrag?.();
     controller.abort();
     cancelAnimationFrame(resetFrame);
     resize.disconnect();

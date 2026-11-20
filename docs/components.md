@@ -143,6 +143,7 @@ view! {
 | `table_label`, `visible_table_captions` | “Table”, false | Sets the caption prefix plus a number in document order. The caption is accessible by default and can also be visible. |
 | `table_row_headers` | false | Gives the first body column row-header semantics. Enable it with `table.sticky_row_headers` to pin that column. |
 | `alerts` | true | Enables Note, Tip, Important, Warning, and Caution alerts. |
+| `show_alert_icons` | true | Shows a decorative icon next to each alert title. The title stays visible when icons are hidden. |
 | `images` | true | Renders images with supported URLs. Disable to render their alt text. |
 
 Use the GitHub form `> [!NOTE]` on the first line of a quote. The renderer also accepts `> [NOTE]` without the exclamation point. `[ERROR]` and `[!ERROR]` are aliases for the red Caution variant. A quote without a marker gets a neutral rounded rail. See [theme overrides](themes.md#picker-slider-and-markdown-tokens) for quote and alert customization.
@@ -178,15 +179,17 @@ view! {
         items=vec![
             PickerItem::new("7", "7 days"),
             PickerItem::new("14", "14 days"),
-            PickerItem::new("30", "30 days").with_color("var(--ak-secondary)"),
+            PickerItem::new("30", "30 days")
+                .with_color("var(--ak-secondary)")
+                .with_selected_color("var(--ak-success)"),
         ]
         on_change=Callback::new(move |value| range.set(value)) />
 }
 ```
 
-Use two to five exclusive choices and give each choice a unique string value. Each picker in the same form needs a distinct `name`. `PickerItem` supports a CSS `color` and optional decorative `icon`, and individual choices can be `disabled`. Use the picker’s `disabled` or `required` props for the entire group. Default size is `Medium`. Use `stretch` to fill the container or `show_label` to show the group legend.
+Use two to five exclusive choices and give each choice a unique string value. Each picker in the same form needs a distinct `name`. `PickerItem` supports a CSS `color` for the follower and an optional decorative `icon`. Use `selected_color` to set an independent selected-label color, and individual choices can be `disabled`. Use the picker’s `disabled` or `required` props for the entire group. Default size is `Medium`. Use `stretch` to fill the container or `show_label` to show the group legend.
 
-The picker shares `NavMotion` with the navigation components. The highlight moves with hover and keyboard focus with the browser module loaded. Set a selected signal and change callback for application state. In a server-rendered form, render the initial selection and submit the radio value normally. Arrow keys move through enabled options using native radio behavior.
+The picker shares `NavMotion` with the navigation components. With the browser module loaded, one highlight follows hover and keyboard focus. The selected label keeps its accent while the pill is over another option. You can click an option or drag from an enabled option and release over another. Releases outside the picker or over disabled choices leave the selection intact. Set `drag_select=false` to disable dragging. Set a selected signal and change callback for application state. In a server-rendered form, render the initial selection and submit the radio value normally. Arrow keys move through enabled options using native radio behavior.
 
 ### Slider
 

@@ -15,6 +15,7 @@ pub struct MarkdownOptions {
     /// Treat the first column of each body row as a header.
     pub table_row_headers: bool,
     pub alerts: bool,
+    pub show_alert_icons: bool,
     pub images: bool,
 }
 
@@ -26,6 +27,7 @@ impl Default for MarkdownOptions {
             visible_table_captions: false,
             table_row_headers: false,
             alerts: true,
+            show_alert_icons: true,
             images: true,
         }
     }
@@ -150,7 +152,7 @@ fn table_start(options: &MarkdownOptions, number: usize) -> String {
     out
 }
 
-fn alert_start(kind: BlockQuoteKind) -> String {
+fn alert_start(kind: BlockQuoteKind, show_icon: bool) -> String {
     let (kind, title) = match kind {
         BlockQuoteKind::Note => ("note", "Note"),
         BlockQuoteKind::Tip => ("tip", "Tip"),
@@ -158,8 +160,13 @@ fn alert_start(kind: BlockQuoteKind) -> String {
         BlockQuoteKind::Warning => ("warning", "Warning"),
         BlockQuoteKind::Caution => ("caution", "Caution"),
     };
+    let icon = if show_icon {
+        "<span class=\"ak-markdown-alert-icon\" aria-hidden=\"true\"></span>"
+    } else {
+        ""
+    };
     format!(
-        "<blockquote class=\"ak-markdown-alert\" data-alert=\"{kind}\"><p class=\"ak-markdown-alert-title\">{title}</p>"
+        "<blockquote class=\"ak-markdown-alert\" data-alert=\"{kind}\"><p class=\"ak-markdown-alert-title\">{icon}{title}</p>"
     )
 }
 
@@ -206,7 +213,9 @@ fn render(source: &str, options: &MarkdownOptions) -> String {
             if enabled { event } else { markup("") }
         }
         Event::End(TagEnd::Image) if !image_stack.pop().unwrap_or(false) => markup(""),
-        Event::Start(Tag::BlockQuote(Some(kind))) => Event::Html(alert_start(kind).into()),
+        Event::Start(Tag::BlockQuote(Some(kind))) => {
+            Event::Html(alert_start(kind, options.show_alert_icons).into())
+        }
         Event::Start(Tag::Table(columns)) => {
             table_number += 1;
             alignments = columns;
@@ -271,6 +280,25 @@ mod tests {
         assert!(html.contains("class=\"ak-table-wrap ak-data-table\""));
         assert!(html.contains("<th scope=\"col\" data-align=\"end\">Count</th>"));
         assert!(html.contains("<td><strong>Books</strong></td>"));
+    }
+
+    #[test]
+    fn alert_icons_can_be_hidden_without_removing_titles() {
+        let source = "> [!TIP]\n> A useful tip\n\n> A plain quote";
+        let default_html = render(source, &MarkdownOptions::default());
+        assert_eq!(
+            default_html
+                .matches("class=\"ak-markdown-alert-icon\"")
+                .count(),
+            1
+        );
+        let options = MarkdownOptions {
+            show_alert_icons: false,
+            ..Default::default()
+        };
+        let plain_html = render(source, &options);
+        assert!(!plain_html.contains("ak-markdown-alert-icon"));
+        assert!(plain_html.contains("class=\"ak-markdown-alert-title\">Tip</p>"));
     }
 
     #[test]
