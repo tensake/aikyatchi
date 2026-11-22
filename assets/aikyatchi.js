@@ -827,10 +827,12 @@ function enhancePlayer(root) {
   function showSharedTip(wrap) {
     const source = wrap?.querySelector(":scope > .ak-player-tooltip");
     if (!source || !root.contains(wrap) || wrap.closest("[data-ak-in-overflow]")) return;
+    const pill = root.querySelector(".ak-player-pill");
     clearTimeout(tipHideTimer);
     if (wrap !== activeTipWrap) {
       tipObserver.disconnect();
       tipObserver.observe(source, { childList: true, characterData: true, subtree: true });
+      if (pill) tipObserver.observe(pill, { attributes: true, attributeFilter: ["data-visible"] });
     }
     tipLabel.textContent = source.querySelector("span")?.textContent ?? "";
     tipKey.textContent = source.querySelector("kbd")?.textContent ?? "";
@@ -845,9 +847,15 @@ function enhancePlayer(root) {
     const width = Math.min(Math.ceil(tipContent.getBoundingClientRect().width + edges), bounds.right - bounds.left);
     const idealLeft = wrapRect.left + (wrapRect.width - width) / 2;
     const left = clamp(idealLeft, bounds.left, Math.max(bounds.left, bounds.right - width));
-    const pill = root.querySelector(".ak-player-pill[data-visible]");
-    const anchorTop = pill?.getBoundingClientRect().top ?? dock?.getBoundingClientRect().top ?? wrapRect.top;
-    const top = Math.max(bounds.top, anchorTop - sharedTip.offsetHeight - 8);
+    const gap = 8;
+    const height = sharedTip.offsetHeight;
+    let top = Math.max(bounds.top, (dock?.getBoundingClientRect().top ?? wrapRect.top) - height - gap);
+    if (pill?.hasAttribute("data-visible")) {
+      const pillRect = pill.getBoundingClientRect();
+      const overlapsInline = left < pillRect.right + gap && left + width > pillRect.left - gap;
+      const overlapsBlock = top < pillRect.bottom + gap && top + height > pillRect.top - gap;
+      if (overlapsInline && overlapsBlock) top = Math.max(bounds.top, pillRect.top - height - gap);
+    }
 
     // Set the initial position before enabling movement between controls.
     sharedTip.style.setProperty("--ak-stip-x", `${Math.round(left - playerRect.left - root.clientLeft)}px`);
