@@ -186,67 +186,14 @@ body { margin: 0; }
   gap: .65rem;
   margin-block-end: 1rem;
 }
-.demo-player-stage {
-  position: relative;
-  inline-size: 100%;
-  block-size: 100%;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  user-select: none;
-}
-.demo-stage-art {
-  position: absolute;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-}
-.demo-stage-paused {
-  position: relative;
-  z-index: 1;
-  align-self: start;
-  justify-self: start;
-  margin: .65rem;
-  display: inline-flex;
-  align-items: center;
-  gap: .38rem;
-  padding: .22rem .55rem;
-  border: 1px solid color-mix(in srgb, var(--ak-border) 80%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ak-surface) 78%, transparent);
-  backdrop-filter: blur(8px);
-  color: var(--ak-muted);
-  font-size: .74rem;
-  font-weight: 560;
-  pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transform: translate3d(0, -4px, 0) scale(.97);
-  will-change: transform, opacity;
-}
-.demo-stage-paused[data-visible] {
-  opacity: 1;
-  visibility: visible;
-  transform: translate3d(0, 0, 0) scale(1);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .demo-stage-paused {
-    transition: opacity 150ms ease, transform 160ms cubic-bezier(.2, .8, .2, 1), visibility 0s linear 160ms;
-  }
-  .demo-stage-paused[data-visible] {
-    transition: opacity 150ms ease, transform 160ms cubic-bezier(.2, .8, .2, 1), visibility 0s;
-  }
-}
 .demo-player-subtitle {
   display: inline-block;
   max-inline-size: min(90%, 34rem);
-  color: var(--ak-text);
+  color: #fff;
   font-size: .95rem;
   font-weight: 600;
   line-height: 1.35;
-  text-shadow:
-    0 1px 2px color-mix(in srgb, var(--ak-bg) 90%, transparent),
-    0 0 8px color-mix(in srgb, var(--ak-bg) 82%, transparent);
+  text-shadow: 0 1px 2px #000, 0 0 8px #000;
 }
 .demo-stream-stats {
   display: grid;
@@ -281,11 +228,6 @@ body { margin: 0; }
 .demo-thumb-svg { inline-size: 100%; block-size: 100%; display: block; }
 
 @container (max-width: 30rem) {
-  .demo-stage-paused {
-    margin: .45rem;
-    padding: .18rem .46rem;
-    font-size: .7rem;
-  }
   .demo-player-subtitle {
     font-size: .78rem;
   }

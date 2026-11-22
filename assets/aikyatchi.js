@@ -754,110 +754,89 @@ function enhancePlayer(root) {
   if (dock) resize.observe(dock);
   syncOffset();
 
-  // Shared smoothly gliding tooltip (avoids rapid-hover flicker and clears the Skip pill)
   const sharedTip = document.createElement("div");
   sharedTip.className = "ak-player-shared-tooltip";
-  sharedTip.setAttribute("role", "tooltip");
+  sharedTip.setAttribute("aria-hidden", "true");
   sharedTip.setAttribute("data-ak-owned", "");
+  const tipContent = document.createElement("span");
+  const tipLabel = document.createElement("span");
+  const tipKey = document.createElement("kbd");
+  tipKey.className = "ak-player-kbd";
+  tipContent.append(tipLabel, tipKey);
+  sharedTip.append(tipContent);
   root.append(sharedTip);
   root.setAttribute("data-ak-shared-tip", "");
   let activeTipWrap = null;
-  let tipWarm = false;
-  let tipWarmTimer = 0;
+  let tipHideTimer = 0;
+  const tipObserver = new MutationObserver(() => showSharedTip(activeTipWrap));
 
   const hideSharedTip = () => {
+    clearTimeout(tipHideTimer);
+    tipObserver.disconnect();
     activeTipWrap = null;
     sharedTip.removeAttribute("data-visible");
-    clearTimeout(tipWarmTimer);
-    tipWarmTimer = setTimeout(() => { tipWarm = false; }, 140);
   };
 
-  const showSharedTip = (wrap) => {
-    if (!wrap || !root.contains(wrap) || wrap.hasAttribute("data-ak-in-overflow")) {
-      hideSharedTip();
-      return;
+  const deferTipHide = () => {
+    clearTimeout(tipHideTimer);
+    tipHideTimer = setTimeout(hideSharedTip, 150);
+  };
+
+  function showSharedTip(wrap) {
+    const source = wrap?.querySelector(":scope > .ak-player-tooltip");
+    if (!source || !root.contains(wrap) || wrap.closest("[data-ak-in-overflow]")) return;
+    clearTimeout(tipHideTimer);
+    if (wrap !== activeTipWrap) {
+      tipObserver.disconnect();
+      tipObserver.observe(source, { childList: true, characterData: true, subtree: true });
     }
-    const source = wrap.querySelector(":scope > .ak-player-tooltip");
-    if (!source) {
-      hideSharedTip();
-      return;
-    }
-    clearTimeout(tipWarmTimer);
-    const labelText = source.querySelector("span")?.textContent ?? "";
-    const kbdText = source.querySelector("kbd")?.textContent ?? "";
-    const span = document.createElement("span");
-    span.textContent = labelText;
-    if (kbdText) {
-      const kbd = document.createElement("kbd");
-      kbd.className = "ak-player-kbd";
-      kbd.textContent = kbdText;
-      sharedTip.replaceChildren(span, kbd);
-    } else {
-      sharedTip.replaceChildren(span);
-    }
+    tipLabel.textContent = source.querySelector("span")?.textContent ?? "";
+    tipKey.textContent = source.querySelector("kbd")?.textContent ?? "";
+    tipKey.hidden = !tipKey.textContent;
 
     const playerRect = root.getBoundingClientRect();
     const bounds = playerBounds(wrap, 8);
     const wrapRect = wrap.getBoundingClientRect();
-    const tipRect = sharedTip.getBoundingClientRect();
-    if (!tipRect.width) return;
-
-    const idealLeft = wrapRect.left + wrapRect.width / 2 - tipRect.width / 2;
-    const clampedLeft = clamp(idealLeft, bounds.left, Math.max(bounds.left, bounds.right - tipRect.width));
-    const tipX = Math.round(clampedLeft - playerRect.left);
-
-    const anchorTop = dock ? dock.getBoundingClientRect().top : wrapRect.top;
-    let tipTopViewport = anchorTop - tipRect.height - 8;
-
-    // Avoid overlapping any visible floating action pill (e.g. bottom-left Skip intro pill)
+    const style = getComputedStyle(sharedTip);
+    const edges = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+      + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+    const width = Math.min(Math.ceil(tipContent.getBoundingClientRect().width + edges), bounds.right - bounds.left);
+    const idealLeft = wrapRect.left + (wrapRect.width - width) / 2;
+    const left = clamp(idealLeft, bounds.left, Math.max(bounds.left, bounds.right - width));
     const pill = root.querySelector(".ak-player-pill[data-visible]");
-    if (pill) {
-      const pillRect = pill.getBoundingClientRect();
-      const horizOverlap = clampedLeft - 6 < pillRect.right && clampedLeft + tipRect.width + 6 > pillRect.left;
-      const vertOverlap = tipTopViewport < pillRect.bottom && tipTopViewport + tipRect.height > pillRect.top - 4;
-      if (horizOverlap && vertOverlap) {
-        tipTopViewport = pillRect.top - tipRect.height - 8;
-      }
-    }
-    tipTopViewport = Math.max(bounds.top, tipTopViewport);
-    const tipY = Math.round(tipTopViewport - playerRect.top);
+    const anchorTop = pill?.getBoundingClientRect().top ?? dock?.getBoundingClientRect().top ?? wrapRect.top;
+    const top = Math.max(bounds.top, anchorTop - sharedTip.offsetHeight - 8);
 
-    const isCold = !tipWarm && !sharedTip.hasAttribute("data-visible");
-    if (isCold) {
-      sharedTip.setAttribute("data-instant", "");
-    } else {
-      sharedTip.removeAttribute("data-instant");
-    }
-    sharedTip.style.setProperty("--ak-stip-x", `${tipX}px`);
-    sharedTip.style.setProperty("--ak-stip-y", `${tipY}px`);
-    if (isCold) void sharedTip.offsetWidth;
+    // Set the initial position before enabling movement between controls.
+    sharedTip.style.setProperty("--ak-stip-x", `${Math.round(left - playerRect.left - root.clientLeft)}px`);
+    sharedTip.style.setProperty("--ak-stip-y", `${Math.round(top - playerRect.top - root.clientTop)}px`);
+    sharedTip.style.inlineSize = `${width}px`;
+    if (!activeTipWrap) void sharedTip.offsetWidth;
     sharedTip.setAttribute("data-visible", "");
-    if (isCold) {
-      requestAnimationFrame(() => sharedTip.removeAttribute("data-instant"));
-    }
     activeTipWrap = wrap;
-    tipWarm = true;
-  };
+  }
 
+  const tooltipWrap = (target) => target?.closest?.(".ak-player-btn-wrap");
   root.addEventListener("pointerover", (event) => {
-    const wrap = event.target.closest?.(".ak-player-btn-wrap");
-    if (wrap && root.contains(wrap)) {
-      if (!wrap.hasAttribute("data-tip-dismissed")) showSharedTip(wrap);
-    }
+    if (event.pointerType === "touch") return;
+    const wrap = tooltipWrap(event.target);
+    if (wrap && !wrap.hasAttribute("data-tip-dismissed")) showSharedTip(wrap);
   }, events);
   root.addEventListener("pointerout", (event) => {
-    const wrap = event.target.closest?.(".ak-player-btn-wrap");
+    const wrap = tooltipWrap(event.target);
     if (!wrap || wrap.contains(event.relatedTarget)) return;
     wrap.removeAttribute("data-tip-dismissed");
-    const nextWrap = event.relatedTarget?.closest?.(".ak-player-btn-wrap");
-    if (nextWrap && root.contains(nextWrap) && !nextWrap.hasAttribute("data-ak-in-overflow")) {
-      showSharedTip(nextWrap);
-    } else if (activeTipWrap === wrap) {
-      hideSharedTip();
-    }
+    if (activeTipWrap === wrap) deferTipHide();
+  }, events);
+  sharedTip.addEventListener("pointerenter", () => clearTimeout(tipHideTimer), events);
+  sharedTip.addEventListener("pointerleave", (event) => {
+    if (!activeTipWrap?.contains(event.relatedTarget)) deferTipHide();
+  }, events);
+  root.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hideSharedTip();
   }, events);
   root.addEventListener("click", (event) => {
-    const wrap = event.target.closest?.(".ak-player-btn-wrap");
+    const wrap = tooltipWrap(event.target);
     if (wrap && root.contains(wrap)) {
       wrap.setAttribute("data-tip-dismissed", "");
       hideSharedTip();
@@ -926,107 +905,124 @@ function enhancePlayer(root) {
     }
   }, events);
 
-  // Document Picture-in-Picture API with clean floating mini-player fallback
+  const media = root.querySelector("[data-ak-player-media]");
+  const video = media?.querySelector("video");
   const pipSync = root.querySelector("[data-ak-player-pip-sync]");
-  let pipWindow = null;
-  let pipPlaceholder = null;
-  let pipOriginParent = null;
-  let pipOriginNext = null;
+  let pipPending = false;
+  let pipPlaceholder;
 
-  const restoreFromPip = (notifyLeptos = true) => {
-    root.removeAttribute("data-pip-fallback");
-    if (pipPlaceholder && pipOriginParent) {
-      if (pipPlaceholder.parentNode === pipOriginParent) {
-        pipOriginParent.insertBefore(root, pipPlaceholder);
-        pipPlaceholder.remove();
-      } else if (pipOriginNext && pipOriginNext.parentNode === pipOriginParent) {
-        pipOriginParent.insertBefore(root, pipOriginNext);
-      } else {
-        pipOriginParent.append(root);
-      }
-    }
-    pipPlaceholder = null;
-    pipOriginParent = null;
-    pipOriginNext = null;
-    const win = pipWindow;
-    pipWindow = null;
-    if (win && !win.closed) {
-      try { win.close(); } catch {}
-    }
-    if (notifyLeptos && pipSync && root.hasAttribute("data-pip")) {
-      pipSync.checked = false;
+  const notifyPip = (active) => {
+    if (pipSync && root.hasAttribute("data-pip") !== active) {
+      pipSync.checked = active;
       pipSync.dispatchEvent(new Event("change", { bubbles: true }));
     }
-    requestAnimationFrame(syncOffset);
   };
 
-  const enterPip = async () => {
-    if (pipWindow || root.hasAttribute("data-pip-fallback")) return;
-    if (window.documentPictureInPicture?.requestWindow) {
-      try {
-        const win = await window.documentPictureInPicture.requestWindow({ width: 480, height: 270 });
-        pipWindow = win;
-        for (const sheet of document.querySelectorAll('link[rel="stylesheet"], style')) {
-          win.document.head.append(sheet.cloneNode(true));
-        }
-        const scope = root.closest(".ak-ui");
-        win.document.body.className = scope ? scope.className : "ak-ui";
-        if (scope?.dataset.akTheme) win.document.body.dataset.akTheme = scope.dataset.akTheme;
-        win.document.body.style.cssText = "margin:0;width:100vw;height:100vh;display:grid;background:var(--ak-bg);";
+  const nativePip = () => Boolean(video && (
+    document.pictureInPictureElement === video || video.webkitPresentationMode === "picture-in-picture"
+  ));
+  const closeNativePip = async () => {
+    if (video && document.pictureInPictureElement === video) await document.exitPictureInPicture();
+    else if (video?.webkitPresentationMode === "picture-in-picture") video.webkitSetPresentationMode("inline");
+  };
 
-        pipOriginParent = root.parentNode;
-        pipOriginNext = root.nextSibling;
-        pipPlaceholder = document.createElement("div");
-        pipPlaceholder.className = "ak-player-pip-placeholder";
-        const msg = document.createElement("span");
-        msg.textContent = "Playing in Picture-in-Picture";
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "ak-button";
-        btn.dataset.variant = "secondary";
-        btn.dataset.size = "sm";
-        btn.textContent = "Return to tab";
-        btn.addEventListener("click", () => restoreFromPip(true));
-        pipPlaceholder.append(msg, btn);
-        pipOriginParent?.insertBefore(pipPlaceholder, root);
+  const restoreFloatingPlayer = () => {
+    root.removeAttribute("data-pip-fallback");
+    pipPlaceholder?.remove();
+    pipPlaceholder = undefined;
+  };
 
-        const openedAt = performance.now();
-        root.style.height = "100%";
-        win.document.body.append(root);
-        win.addEventListener("pagehide", () => {
-          root.style.removeProperty("height");
-          if (performance.now() - openedAt < 250 && root.hasAttribute("data-pip")) {
-            // Browser/webview closed the Document PiP window immediately; use floating PiP fallback.
-            restoreFromPip(false);
-            root.setAttribute("data-pip-fallback", "");
-            requestAnimationFrame(syncOffset);
-          } else {
-            restoreFromPip(true);
-          }
-        }, { once: true });
-        requestAnimationFrame(syncOffset);
-        return;
-      } catch {
-        // Fall through to floating PiP fallback if Document PiP is unavailable or rejected.
+  const syncPipToBrowser = async () => {
+    if (pipPending) return;
+    if (!root.hasAttribute("data-pip")) {
+      restoreFloatingPlayer();
+      try { await closeNativePip(); } catch { notifyPip(nativePip()); }
+      return;
+    }
+    if (nativePip() || pipPlaceholder) return;
+
+    // Keep the video and its controls in their owner document so delegated events still work.
+    pipPending = true;
+    try {
+      if (video?.requestPictureInPicture && document.pictureInPictureEnabled && video.readyState) {
+        await video.requestPictureInPicture();
+      } else if (video?.webkitSupportsPresentationMode?.("picture-in-picture")) {
+        video.webkitSetPresentationMode("picture-in-picture");
       }
+    } catch {
+      // Browser or embed restrictions can reject native PiP.
+    } finally {
+      pipPending = false;
     }
-    root.setAttribute("data-pip-fallback", "");
-    requestAnimationFrame(syncOffset);
+    if (!root.isConnected || !root.hasAttribute("data-pip")) {
+      try { await closeNativePip(); } catch {}
+      return;
+    }
+    if (!nativePip()) {
+      pipPlaceholder = document.createElement("div");
+      pipPlaceholder.className = "ak-player-pip-placeholder";
+      pipPlaceholder.setAttribute("data-ak-owned", "");
+      pipPlaceholder.style.blockSize = `${root.offsetHeight}px`;
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.className = "ak-button";
+      restore.textContent = "Return to player";
+      restore.addEventListener("click", () => {
+        restoreFloatingPlayer();
+        notifyPip(false);
+      }, events);
+      pipPlaceholder.append(restore);
+      root.before(pipPlaceholder);
+      root.setAttribute("data-pip-fallback", "");
+    }
+    syncOffset();
   };
 
-  const syncPipToBrowser = () => {
-    const want = root.hasAttribute("data-pip");
-    if (want) enterPip();
-    else {
-      root.style.removeProperty("height");
-      restoreFromPip(false);
+  const syncNativePip = () => {
+    if (nativePip()) {
+      restoreFloatingPlayer();
+      if (!pipPending) notifyPip(true);
+    } else if (!pipPending && !pipPlaceholder) {
+      notifyPip(false);
     }
   };
+  for (const event of ["enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged"]) {
+    video?.addEventListener(event, syncNativePip, events);
+  }
   const pipObserver = new MutationObserver(syncPipToBrowser);
   pipObserver.observe(root, { attributes: true, attributeFilter: ["data-pip"] });
+  if (root.hasAttribute("data-pip")) syncPipToBrowser();
 
-  // Unified media surface gestures: hold-to-2x, double-click left/right seek accumulation, single-click play/pause
-  const media = root.querySelector("[data-ak-player-media]");
+  const idleDelay = Number(root.dataset.autoHideMs);
+  let idleTimer = 0;
+  const wakeControls = () => {
+    clearTimeout(idleTimer);
+    root.removeAttribute("data-controls-idle");
+    if (!idleDelay || !video || video.paused || video.ended) return;
+    if (dock?.matches(":has(:focus-visible), :has([data-ak-player-settings][data-open])")
+      || root.querySelector("[data-ak-player-modal][data-open]")) return;
+    idleTimer = setTimeout(() => {
+      root.setAttribute("data-controls-idle", "");
+      hideSharedTip();
+    }, idleDelay);
+  };
+  if (idleDelay && video) {
+    for (const event of ["play", "pause", "ended"]) video.addEventListener(event, wakeControls, events);
+    for (const event of ["pointermove", "pointerdown", "keydown", "focusin"]) {
+      root.addEventListener(event, wakeControls, events);
+    }
+    root.addEventListener("focusout", () => queueMicrotask(() => {
+      if (!controller.signal.aborted) wakeControls();
+    }), events);
+    root.addEventListener("ak-player-activity", wakeControls, events);
+    const panels = new MutationObserver(wakeControls);
+    for (const panel of root.querySelectorAll("[data-ak-player-modal], [data-ak-player-settings]")) {
+      panels.observe(panel, { attributes: true, attributeFilter: ["data-open"] });
+    }
+    controller.signal.addEventListener("abort", () => panels.disconnect(), { once: true });
+    wakeControls();
+  }
+
   const gestureInput = root.querySelector("[data-ak-player-gesture-input]");
   const leftPulse = root.querySelector('[data-ak-seek-pulse="left"]');
   const rightPulse = root.querySelector('[data-ak-seek-pulse="right"]');
@@ -1036,7 +1032,6 @@ function enhancePlayer(root) {
   let holding = false;
   let downPos = null;
   let lastTap = { side: null, time: 0, seeking: false };
-  let seekAccum = 0;
 
   const emitGesture = (payload) => {
     if (!gestureInput) return;
@@ -1044,29 +1039,15 @@ function enhancePlayer(root) {
     gestureInput.dispatchEvent(new Event("input", { bubbles: true }));
   };
 
-  const showSeekPulse = (side, totalDelta) => {
+  const showSeekPulse = (side) => {
     const pulse = side === "left" ? leftPulse : rightPulse;
     const other = side === "left" ? rightPulse : leftPulse;
     other?.removeAttribute("data-active");
     if (!pulse) return;
-    const label = pulse.querySelector("[data-ak-seek-label]");
-    const rounded = Math.round(totalDelta);
-    if (label) label.textContent = rounded > 0 ? `+${rounded}s` : `${rounded}s`;
     pulse.setAttribute("data-active", "");
-    if (motion.matches && pulse.animate) {
-      pulse.animate(
-        [
-          { transform: "translate3d(0, -50%, 0) scale(.92)" },
-          { transform: "translate3d(0, -50%, 0) scale(1.06)", offset: 0.45 },
-          { transform: "translate3d(0, -50%, 0) scale(1)" },
-        ],
-        { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" },
-      );
-    }
     clearTimeout(seekResetTimer);
     seekResetTimer = setTimeout(() => {
       pulse.removeAttribute("data-active");
-      seekAccum = 0;
       lastTap = { side: null, time: 0, seeking: false };
     }, 650);
   };
@@ -1119,9 +1100,8 @@ function enhancePlayer(root) {
         if (withinWindow) {
           clearTimeout(clickTimer);
           const delta = region === "right" ? step : -step;
-          seekAccum = lastTap.seeking ? seekAccum + delta : delta;
           lastTap = { side: region, time: now, seeking: true };
-          showSeekPulse(region, seekAccum);
+          showSeekPulse(region);
           emitGesture(`seek|${delta}`);
           return;
         }
@@ -1157,10 +1137,13 @@ function enhancePlayer(root) {
     clearTimeout(holdTimer);
     clearTimeout(clickTimer);
     clearTimeout(seekResetTimer);
-    clearTimeout(tipWarmTimer);
+    clearTimeout(idleTimer);
+    hideSharedTip();
     sharedTip.remove();
     root.removeAttribute("data-ak-shared-tip");
-    restoreFromPip(false);
+    restoreFloatingPlayer();
+    closeNativePip().catch(() => {});
+    root.removeAttribute("data-controls-idle");
     controller.abort();
     resize?.disconnect();
     fsObserver.disconnect();
@@ -1513,8 +1496,9 @@ function enhancePlayerSettings(root) {
     const bounds = playerBounds(root, 10);
     const bar = root.closest(".ak-player-bar") ?? root.parentElement;
     const barRect = bar.getBoundingClientRect();
-    const availableAbove = Math.max(120, Math.floor(barRect.top - bounds.top - 10));
+    const availableAbove = Math.max(48, Math.floor(barRect.top - bounds.top - 10));
     root.style.setProperty("--ak-settings-max-h", `${Math.min(360, availableAbove)}px`);
+    root.style.setProperty("--ak-settings-max-w", `${Math.max(0, bounds.right - bounds.left)}px`);
     const rect = root.getBoundingClientRect();
     let shift = 0;
     if (rect.left < bounds.left) shift = bounds.left - rect.left;
@@ -1522,13 +1506,15 @@ function enhancePlayerSettings(root) {
     if (Math.abs(shift) > 0.5) root.style.setProperty("--ak-settings-shift", `${Math.round(shift)}px`);
   };
 
-  const close = () => {
-    if (root.hasAttribute("data-open")) closeBtn.click();
+  const close = (restoreFocus = false) => {
+    if (!root.hasAttribute("data-open")) return;
+    closeBtn.click();
+    if (restoreFocus) root.closest("[data-ak-player-bar]")?.querySelector("[data-ak-player-settings-trigger]")?.focus();
   };
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && root.hasAttribute("data-open")) {
       event.preventDefault();
-      close();
+      close(true);
     }
   }, events);
   document.addEventListener("pointerdown", (event) => {
@@ -1538,6 +1524,9 @@ function enhancePlayerSettings(root) {
     close();
   }, events);
   window.addEventListener("resize", place, events);
+  const player = root.closest("[data-ak-player]");
+  const resize = player ? new ResizeObserver(place) : null;
+  if (player) resize.observe(player);
 
   const observer = new MutationObserver(() => {
     if (root.hasAttribute("data-open")) requestAnimationFrame(place);
@@ -1548,56 +1537,45 @@ function enhancePlayerSettings(root) {
   return () => {
     controller.abort();
     observer.disconnect();
+    resize?.disconnect();
   };
 }
 
 function enhancePlayerFeedback(root) {
   let animation;
-  const controller = new AbortController();
-  const events = { signal: controller.signal };
+  let volume;
+  let volumeTimer;
   const play = () => {
-    const id = root.dataset.akFeedbackId;
-    const card = root.querySelector("[data-ak-feedback-card]");
     animation?.cancel();
-    if (!id || !card?.animate) return;
-    const duration = Number(root.dataset.akFeedbackDuration) || 950;
-    const holdEnd = duration >= 2000 ? 0.86 : 0.72;
-    const keyframes = motion.matches
-      ? [
-        { opacity: 0, transform: "scale(.9)" },
-        { opacity: 1, transform: "scale(1)", offset: 0.12 },
-        { opacity: 1, transform: "scale(1)", offset: holdEnd },
-        { opacity: 0, transform: "scale(1.03)" },
-      ]
-      : [
-        { opacity: 0 },
-        { opacity: 1, offset: 0.1 },
-        { opacity: 1, offset: holdEnd },
-        { opacity: 0 },
-      ];
-    animation = card.animate(keyframes, {
-      duration,
-      easing: "cubic-bezier(.2,.8,.2,1)",
-      fill: "forwards",
-    });
+    if (!root.dataset.akFeedbackId) return;
+    const player = root.closest("[data-ak-player]");
+    player?.dispatchEvent(new Event("ak-player-activity"));
+    if (root.hasAttribute("data-ak-feedback-volume")) {
+      clearTimeout(volumeTimer);
+      volume?.removeAttribute("data-volume-revealed");
+      volume = player?.querySelector("[data-ak-player-volume]");
+      volume?.setAttribute("data-volume-revealed", "");
+      volumeTimer = setTimeout(() => volume?.removeAttribute("data-volume-revealed"), 1000);
+    }
+    const card = root.querySelector("[data-ak-feedback-card]");
+    animation = card?.animate({
+      opacity: motion.matches ? [1, 0] : [1, 1],
+      visibility: ["visible", "visible"],
+    }, { duration: 500, easing: "ease-in" });
   };
-  root.addEventListener("pointerenter", () => {
-    if (animation?.playState === "running") animation.pause();
-  }, events);
-  root.addEventListener("pointerleave", () => {
-    if (animation?.playState === "paused") animation.play();
-  }, events);
+
   const observer = new MutationObserver(play);
   observer.observe(root, {
     attributes: true,
-    attributeFilter: ["data-ak-feedback-id", "data-ak-feedback-duration"],
+    attributeFilter: ["data-ak-feedback-id", "data-ak-feedback-volume"],
     childList: true,
   });
   play();
   return () => {
-    controller.abort();
     observer.disconnect();
     animation?.cancel();
+    clearTimeout(volumeTimer);
+    volume?.removeAttribute("data-volume-revealed");
   };
 }
 
@@ -1616,61 +1594,82 @@ function enhancePlayerModal(root) {
   return () => controller.abort();
 }
 
-function enhancePlayerToast(root) {
-  const dismissBtn = root.querySelector("[data-ak-player-toast-dismiss]");
-  if (!dismissBtn) return;
+function enhancePlayerNotification(root) {
+  const dismiss = root.querySelector("[data-ak-player-toast-dismiss]");
+  const line = root.querySelector(".ak-player-notification-countdown");
+  if (!dismiss || !line) return;
   const controller = new AbortController();
   const events = { signal: controller.signal };
-  let timer = 0;
-  let remaining = 0;
-  let startedAt = 0;
-  let hovered = false;
-  let lastKey = "";
+  let startTimer;
+  let countdown;
+  let slide;
+  let lastId;
+  let lastKey;
+  let entranceEnds = 0;
 
-  const clearTimer = () => {
-    clearTimeout(timer);
-    timer = 0;
+  const clearCountdown = () => {
+    clearTimeout(startTimer);
+    countdown?.cancel();
+    countdown = undefined;
   };
 
-  const schedule = (ms) => {
-    clearTimer();
-    remaining = ms;
-    if (remaining <= 0 || hovered || !root.hasAttribute("data-visible")) return;
-    startedAt = performance.now();
-    timer = setTimeout(() => {
-      timer = 0;
-      remaining = 0;
-      if (root.hasAttribute("data-visible")) dismissBtn.click();
-    }, remaining);
+  const syncPause = () => {
+    if (!countdown || countdown.playState === "finished") return;
+    if (root.matches(":hover, :focus-within")) countdown.pause();
+    else countdown.play();
+  };
+
+  const dismissNotice = () => {
+    root.setAttribute("data-dismissed", "");
+    dismiss.click();
   };
 
   const sync = () => {
     const visible = root.hasAttribute("data-visible");
-    const key = root.dataset.toastKey ?? "";
-    const ms = Number(root.dataset.autoDismissMs) || 0;
-    if (!visible || ms <= 0) {
-      clearTimer();
-      remaining = 0;
-      lastKey = visible ? key : "";
-      return;
+    const key = visible ? root.dataset.toastKey : null;
+    if (lastKey === key) return;
+    lastKey = key;
+    clearCountdown();
+    const ms = motion.matches ? 200 : 0;
+    const duration = Number(root.dataset.autoDismissMs);
+    const id = key?.split(":")[0];
+    if (!visible || lastId !== id || root.hasAttribute("data-expiring")) {
+      slide?.cancel();
+      entranceEnds = performance.now() + ms;
+      if (visible && ms) {
+        slide = root.animate({ translate: ["calc(-100% - .65rem) 0", "0 0"], opacity: [0, 1] }, {
+          duration: ms, easing: "ease-out",
+        });
+      }
     }
-    if (key !== lastKey) {
-      lastKey = key;
-      schedule(ms);
-    }
+    lastId = id;
+    root.removeAttribute("data-expiring");
+    root.removeAttribute("data-dismissed");
+    root.toggleAttribute("data-countdown", visible && duration > 0);
+    if (!visible || !(duration > 0)) return;
+
+    startTimer = setTimeout(() => {
+      countdown = line.animate({ scale: motion.matches ? ["1 1", "0 1"] : ["1 1", "1 1"] }, {
+        duration, fill: "forwards",
+      });
+      countdown.onfinish = () => {
+        root.setAttribute("data-expiring", "");
+        if (!motion.matches) {
+          dismissNotice();
+          return;
+        }
+        slide = root.animate({ translate: ["0 0", "100cqi 0"], opacity: [1, 0] }, {
+          duration: ms || 200, easing: "ease-in", fill: "forwards",
+        });
+        slide.onfinish = dismissNotice;
+      };
+      syncPause();
+    }, Math.max(0, entranceEnds - performance.now()));
   };
 
-  root.addEventListener("pointerenter", () => {
-    hovered = true;
-    if (timer) {
-      remaining = Math.max(0, remaining - (performance.now() - startedAt));
-      clearTimer();
-    }
-  }, events);
-  root.addEventListener("pointerleave", () => {
-    hovered = false;
-    if (remaining > 0 && root.hasAttribute("data-visible")) schedule(remaining);
-  }, events);
+  for (const event of ["pointerenter", "pointerleave", "focusin", "focusout"]) {
+    root.addEventListener(event, () => queueMicrotask(syncPause), events);
+  }
 
   const observer = new MutationObserver(sync);
   observer.observe(root, {
@@ -1680,7 +1679,8 @@ function enhancePlayerToast(root) {
   sync();
 
   return () => {
-    clearTimer();
+    clearCountdown();
+    slide?.cancel();
     observer.disconnect();
     controller.abort();
   };
@@ -1945,7 +1945,7 @@ function mount(root) {
     : root.hasAttribute("data-ak-player-settings") ? enhancePlayerSettings(root)
     : root.hasAttribute("data-ak-player-feedback") ? enhancePlayerFeedback(root)
     : root.hasAttribute("data-ak-player-modal") ? enhancePlayerModal(root)
-    : root.hasAttribute("data-ak-player-toast") ? enhancePlayerToast(root)
+    : root.hasAttribute("data-ak-player-toast") ? enhancePlayerNotification(root)
     : root.hasAttribute("data-ak-player-sidebar") ? enhancePlayerSidebar(root)
     : root.hasAttribute("data-ak-player-customizer") ? enhancePlayerCustomizer(root)
     : enhanceNav(root);

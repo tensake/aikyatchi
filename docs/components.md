@@ -264,13 +264,14 @@ Aikyatchi provides a composable, domain-agnostic media player suite styled with 
 
 ### Container and overlay slots
 
-`MediaPlayer` wraps your media element (`children`) with optional slots for `subtitles`, `controls`, `feedback`, and `action_pill`. Set `controls_visible` to a reactive boolean signal to animate the bottom dock in and out; the browser module measures the dock height and shifts the subtitle and action pill slots downward/upward in sync using GPU-accelerated `transform` transitions.
+`MediaPlayer` wraps your media element (`children`) with optional slots for `subtitles`, `controls`, `feedback`, `notification`, and `action_pill`. Set `controls_visible` to a reactive boolean signal to control the dock. Set `auto_hide_ms` to hide the dock during video playback after a period of inactivity. The subtitle and action pill slots shift with the dock.
 
 ```rust
 view! {
-    <MediaPlayer controls_visible=controls_visible
+    <MediaPlayer controls_visible=controls_visible auto_hide_ms=5000
         subtitles=move || view! { <span>"Current subtitle line"</span> }
         feedback=move || view! { <PlayerFeedback state=feedback_state /> }
+        notification=move || view! { <PlayerNotification state=notification_state /> }
         action_pill=move || view! {
             <PlayerActionPill label="Skip intro" shortcut="S" visible=show_skip
                 on_press=Callback::new(move |_| skip_intro()) />
@@ -299,15 +300,15 @@ view! {
 
 - `PlayerControlBar` arranges `left` and `right` regions in a single row, composed with `PlayerControlGroup`, `PlayerControlSeparator`, `PlayerControlButton`, `PlayerActionButton` (stateful `Idle` / `Pending` / `Success` / `Error` micro-animations for async capture/sync actions), and `PlayerTimeDisplay` (click to toggle between elapsed and remaining time). When the player narrows, overflowing secondary buttons automatically move into the Settings popover's `"More controls"` section while preserving their live state and the user's customized order.
 - `PlayerVolumeControl` pairs a dynamic mute button with a slider tray that expands smoothly on hover or focus, collapses when idle, and supports mouse-wheel volume adjustment in 5% increments (preventing page scroll while hovered).
-- `PlayerSettingsPopover` anchors above the control bar with speed selection (`speeds`, `speed`, `on_speed_change`), toggle switches (`toggles`, `on_toggle`), action items (`actions`, `on_action`), automatic overflow controls, and an optional quality/resolution selector (`qualities`, `quality`, `on_quality_change`) that only renders when two or more quality options are provided. Mark the toggle button with `settings_trigger=true` so outside clicks close the popover cleanly.
+- `PlayerSettingsPopover` expands upward from the control bar. The playback speed arrows adjust by 0.25×, and the editable number accepts custom positive rates through `on_speed_change`. An empty `speeds` list hides the speed control. The quality list appears with two or more choices and shares the navigation list's animated hover and focus highlight. The selected quality shows a checkmark. Mark the toggle button with `settings_trigger=true` and pass its open signal as `active`.
 
-### Action feedback, floating action pill, corner toast, gestures, PiP, and info modal
+### Action feedback, notifications, gestures, and Picture-in-Picture
 
-- `PlayerFeedback` renders brief, non-interactive overlay pulses (`Play`, `Pause`, `Seek(f64)`, `Volume(f64, bool)`, `Speed(f64)`, or `Custom`) intended for keyboard shortcuts and indirect gestures. Increment `PlayerFeedbackState.id` to replay the animation on repeated actions; hovering a custom notice pauses auto-dismiss.
-- `PlayerToast` (`PlayerToastState`, `PlayerToastStatus`, `PlayerToastAction`) renders a non-intrusive top-right status toast in `MediaPlayer`'s `toast` slot that morphs smoothly in place from `Pending` to `Success`/`Error`, pauses auto-dismiss on hover, and never blocks pointer events on the rest of the video.
+- `PlayerFeedback` fades the play and pause icons over 500 ms and shows seek icons on the matching side. Pass `Volume(level, muted)` for hotkey-driven changes to reveal the volume slider for one second. The slider's own callbacks can update volume directly. `Speed` and `Custom` render through `PlayerNotification`. Increment `PlayerFeedbackState.id` on each new event.
+- `PlayerNotification` uses the `MediaPlayer` notification slot for player status, including card updates. It slides in from the left over 200 ms, shows a countdown over the one-second default display time, and slides out toward the right over 200 ms. Configure the display time with `PlayerNotificationState::with_auto_dismiss_ms`. A zero duration or `Pending` status keeps the notification visible. Reuse an ID to update from pending to success or error, and increment it for a new notification. Hover or keyboard focus pauses the countdown. `PlayerToast` and the `toast` slot remain available for existing callers.
 - `PlayerActionPill` renders an animated floating pill button positioned on the bottom-left above the control dock by default (configurable via `MediaPlayer`'s `pill_align: PlayerPillAlign`).
 - `PlayerInfoModal` renders a persistent informational modal inside `MediaPlayer`'s `modal` slot that remains open until explicitly dismissed via its close button, backdrop click, or `Escape`.
-- `MediaPlayer` supports `frameless_dock` (removes the solid dock background, border, and shadow while keeping icons, time, and timeline legible over light and dark frames), automatic cursor hiding when `controls_visible` is false, `on_fullscreen_change`, `pip` / `on_pip_change`, and unified media surface gestures (`on_surface_click`, `on_surface_seek`, `on_hold_speed`).
+- `MediaPlayer` uses a transparent control dock by default. Set `frameless_dock=false` for a solid surface. The browser module handles fullscreen and media surface gestures, including directional seek pulses. Picture-in-Picture uses the video element’s native floating window when available and falls back to a floating player within the tab. Use `on_pip_change` to synchronize browser-initiated state changes with the host.
 
 ### Visual drag-and-drop player bar customizer and extensible controls
 

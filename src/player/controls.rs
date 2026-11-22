@@ -93,7 +93,12 @@ pub fn PlayerControlButton(
             data-overflow-priority=effective_priority.name()>
             <button type="button" class=format!("ak-player-btn {class}")
                 aria-label=move || label.get()
-                aria-pressed=move || active.map(|v| if v.get() { "true" } else { "false" })
+                aria-pressed=move || (!settings_trigger).then_some(active).flatten()
+                    .map(|v| if v.get() { "true" } else { "false" })
+                aria-expanded=move || settings_trigger.then(|| {
+                    if active.is_some_and(|v| v.get()) { "true" } else { "false" }
+                })
+                aria-haspopup=settings_trigger.then_some("dialog")
                 data-active=move || active.and_then(|v| v.get().then_some(""))
                 data-ak-player-settings-trigger=settings_trigger.then_some("")
                 disabled=move || disabled.get()
@@ -448,16 +453,6 @@ impl PlayerSettingAction {
     }
 }
 
-fn format_speed(rate: f64) -> String {
-    if (rate - 1.0).abs() < 1e-4 {
-        "1×".into()
-    } else {
-        let s = format!("{rate:.2}");
-        let trimmed = s.trim_end_matches('0').trim_end_matches('.');
-        format!("{trimmed}×")
-    }
-}
-
 /// Animated settings popover anchored to [`PlayerControlBar`].
 ///
 /// Supports playback speed selection, toggle switches, action items, and an optional
@@ -468,7 +463,9 @@ pub fn PlayerSettingsPopover(
     #[prop(default = "Player settings".into(), into)] label: String,
     #[prop(optional)] on_close: Option<Callback<()>>,
     #[prop(default = 1.0.into(), into)] speed: Signal<f64>,
-    #[prop(default = vec![0.5, 0.75, 1.0, 1.25, 1.5, 2.0])] speeds: Vec<f64>,
+    /// An empty list hides the playback speed control.
+    #[prop(default = vec![0.5, 0.75, 1.0, 1.25, 1.5, 2.0])]
+    speeds: Vec<f64>,
     #[prop(optional)] on_speed_change: Option<Callback<f64>>,
     /// Quality/resolution options. This section is omitted when fewer than 2 options are given.
     #[prop(optional, into)]
@@ -483,6 +480,30 @@ pub fn PlayerSettingsPopover(
     #[prop(optional, into)] class: String,
 ) -> impl IntoView {
     let has_speeds = !speeds.is_empty();
+    let apply_speed = move |rate: f64| {
+        if rate.is_finite()
+            && rate > 0.0
+            && let Some(callback) = on_speed_change
+        {
+            callback.run(rate);
+        }
+    };
+    let speed_nudge = move |delta: f64| apply_speed(speed.get_untracked() + delta);
+    let commit_speed = move |event: &leptos::web_sys::Event| {
+        use leptos::wasm_bindgen::JsCast;
+        let Some(input) = event
+            .target()
+            .and_then(|target| target.dyn_into::<leptos::web_sys::HtmlInputElement>().ok())
+        else {
+            return;
+        };
+        let rate = input.value_as_number();
+        if rate != speed.get_untracked() {
+            apply_speed(rate);
+        }
+        input.set_value(&speed.get_untracked().to_string());
+    };
+    let motion = crate::NavMotion::default();
 
     view! {
         <div class=format!("ak-player-settings {class}")
@@ -490,166 +511,170 @@ pub fn PlayerSettingsPopover(
             aria-label=label
             data-ak-player-settings=""
             data-open=move || open.get().then_some("")
-            aria-hidden=move || (!open.get()).then_some("true")>
-            <button type="button" class="ak-visually-hidden" data-ak-player-settings-close=""
-                tabindex="-1"
-                on:click=move |_| {
-                    if let Some(callback) = on_close {
-                        callback.run(());
-                    }
-                }>"Close settings"</button>
+            aria-hidden=move || (!open.get()).then_some("true")
+            inert=move || !open.get()>
+            <div class="ak-player-settings-content">
+                <button type="button" class="ak-visually-hidden" data-ak-player-settings-close=""
+                    tabindex="-1"
+                    on:click=move |_| {
+                        if let Some(callback) = on_close {
+                            callback.run(());
+                        }
+                    }>"Close settings"</button>
 
-            <div class="ak-player-settings-section ak-player-overflow-section"
-                data-ak-overflow-section="" hidden>
-                <div class="ak-player-settings-heading">
-                    <span>"More controls"</span>
-                </div>
-                <div class="ak-player-overflow-list" data-ak-overflow-host=""></div>
-            </div>
-
-            {has_speeds.then(|| {
-                let speed_items = speeds.into_iter().map(|rate| {
-                    let is_active = move || (speed.get() - rate).abs() < 0.01;
-                    view! {
-                        <button type="button" class="ak-player-speed-btn"
-                            aria-pressed=move || if is_active() { "true" } else { "false" }
-                            data-active=move || is_active().then_some("")
-                            on:click=move |_| {
-                                if let Some(callback) = on_speed_change {
-                                    callback.run(rate);
-                                }
-                            }>{format_speed(rate)}</button>
-                    }
-                }).collect_view();
-                view! {
+                {has_speeds.then(|| view! {
                     <div class="ak-player-settings-section">
-                        <div class="ak-player-settings-heading">
-                            <span>"Playback speed"</span>
-                            <span class="ak-player-settings-value">{move || format_speed(speed.get())}</span>
-                        </div>
-                        <div class="ak-player-speed-grid" role="group" aria-label="Playback speed">
-                            {speed_items}
+                        <div class="ak-player-speed-row">
+                            <span class="ak-player-settings-heading">"Playback speed"</span>
+                            <span class="ak-player-speed-stepper">
+                                <button type="button" class="ak-player-speed-btn" aria-label="Decrease playback speed"
+                                    disabled=move || on_speed_change.is_none() || speed.get() <= 0.25
+                                    on:click=move |_| speed_nudge(-0.25)>
+                                    <span aria-hidden="true">"‹"</span>
+                                </button>
+                                <span class="ak-player-speed-value">
+                                    <input type="number" step="any" inputmode="decimal"
+                                        aria-label="Playback speed"
+                                        disabled=on_speed_change.is_none()
+                                        value=move || speed.get().to_string()
+                                        prop:value=move || speed.get().to_string()
+                                        on:change=move |event| commit_speed(&event)
+                                        on:keydown=move |event| {
+                                            if event.key() == "Enter" {
+                                                event.prevent_default();
+                                                commit_speed(&event);
+                                            }
+                                        } />
+                                    <span aria-hidden="true">"×"</span>
+                                </span>
+                                <button type="button" class="ak-player-speed-btn" aria-label="Increase playback speed"
+                                    disabled=on_speed_change.is_none()
+                                    on:click=move |_| speed_nudge(0.25)>
+                                    <span aria-hidden="true">"›"</span>
+                                </button>
+                            </span>
                         </div>
                     </div>
-                }
-            })}
+                })}
 
-            {move || {
-                let list = qualities.get();
-                (list.len() >= 2).then(|| {
-                    let selected_label = quality.and_then(|q| {
-                        let current = q.get();
-                        list.iter().find(|opt| opt.key == current).map(|opt| opt.label.clone())
-                    });
-                    view! {
-                        <div class="ak-player-settings-section" data-ak-quality-section="">
-                            <div class="ak-player-settings-heading">
-                                <span>"Quality"</span>
-                                {selected_label.map(|text| view! {
-                                    <span class="ak-player-settings-value">{text}</span>
-                                })}
+                {move || {
+                    let list = qualities.get();
+                    (list.len() >= 2).then(|| {
+                        view! {
+                            <div class="ak-player-settings-section" data-ak-quality-section="">
+                                <div class="ak-player-settings-heading">"Quality"</div>
+                                <div class="ak-nav ak-player-quality-list" role="group" aria-label="Video quality"
+                                    data-ak-nav="pill" data-no-persistent-highlight="" data-follow-hover="true"
+                                    style:--ak-nav-enter=format!("{}ms", motion.entry_ms)
+                                    style:--ak-nav-duration=format!("{}ms", motion.transition_ms)>
+                                <ul>
+                                    {list.into_iter().map(|opt| {
+                                        let key_for_aria = opt.key.clone();
+                                        let key_for_click = opt.key.clone();
+                                        view! {
+                                            <li><button type="button" class="ak-player-quality-btn" data-ak-nav-item=""
+                                                aria-pressed=move || if quality.is_some_and(|q| q.read().as_str() == key_for_aria) { "true" } else { "false" }
+                                                on:click=move |_| {
+                                                    if let Some(callback) = on_quality_change {
+                                                        callback.run(key_for_click.clone());
+                                                    }
+                                                }>
+                                                <span class="ak-player-quality-main">
+                                                    <span class="ak-player-quality-check" aria-hidden="true">
+                                                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                                                            stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                            <path d="m3.5 8.5 3 3 6-6.5" />
+                                                        </svg>
+                                                    </span>
+                                                    <span>{opt.label}</span>
+                                                </span>
+                                                {opt.detail.map(|detail| view! {
+                                                    <small class="ak-player-quality-detail">{detail}</small>
+                                                })}
+                                            </button></li>
+                                        }
+                                    }).collect_view()}
+                                </ul>
+                                </div>
                             </div>
-                            <div class="ak-player-quality-list" role="radiogroup" aria-label="Video quality">
-                                {list.into_iter().map(|opt| {
-                                    let key_for_aria = opt.key.clone();
-                                    let key_for_active = opt.key.clone();
-                                    let key_for_click = opt.key.clone();
+                        }
+                    })
+                }}
+
+                <div class="ak-player-settings-section ak-player-overflow-section"
+                    data-ak-overflow-section="" hidden>
+                    <div class="ak-player-settings-heading">
+                        <span>"More controls"</span>
+                    </div>
+                    <div class="ak-player-overflow-list" data-ak-overflow-host=""></div>
+                </div>
+
+                {move || {
+                    let list = toggles.get();
+                    (!list.is_empty()).then(|| view! {
+                        <div class="ak-player-settings-section">
+                            <div class="ak-player-settings-list">
+                                {list.into_iter().map(|item| {
+                                    let key = item.key.clone();
+                                    let checked = item.checked;
                                     view! {
-                                        <button type="button" class="ak-player-quality-btn"
-                                            role="radio"
-                                            aria-checked=move || if quality.is_some_and(|q| q.read().as_str() == key_for_aria) { "true" } else { "false" }
-                                            data-active=move || quality.is_some_and(|q| q.read().as_str() == key_for_active).then_some("")
+                                        <button type="button" class="ak-player-toggle-row"
+                                            role="switch"
+                                            aria-checked=if checked { "true" } else { "false" }
+                                            disabled=item.disabled
                                             on:click=move |_| {
-                                                if let Some(callback) = on_quality_change {
-                                                    callback.run(key_for_click.clone());
+                                                if let Some(callback) = on_toggle {
+                                                    callback.run((key.clone(), !checked));
                                                 }
                                             }>
-                                            <span class="ak-player-quality-main">
-                                                <span class="ak-player-quality-check" aria-hidden="true">
-                                                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
-                                                        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                                        <path d="m3.5 8.5 3 3 6-6.5" />
-                                                    </svg>
-                                                </span>
-                                                <span>{opt.label}</span>
+                                            <span class="ak-player-row-text">
+                                                <span>{item.label}</span>
+                                                {item.description.map(|desc| view! { <small>{desc}</small> })}
                                             </span>
-                                            {opt.detail.map(|detail| view! {
-                                                <small class="ak-player-quality-detail">{detail}</small>
+                                            <span class="ak-player-switch" data-checked=checked.then_some("") aria-hidden="true">
+                                                <span class="ak-player-switch-thumb"></span>
+                                            </span>
+                                        </button>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        </div>
+                    })
+                }}
+
+                {move || {
+                    let list = actions.get();
+                    (!list.is_empty()).then(|| view! {
+                        <div class="ak-player-settings-section">
+                            <div class="ak-player-settings-list">
+                                {list.into_iter().map(|item| {
+                                    let key = item.key.clone();
+                                    view! {
+                                        <button type="button" class="ak-player-action-row"
+                                            on:click=move |_| {
+                                                if let Some(callback) = on_action {
+                                                    callback.run(key.clone());
+                                                }
+                                            }>
+                                            <span class="ak-player-row-text">
+                                                <span>{item.label}</span>
+                                                {item.detail.map(|detail| view! { <small>{detail}</small> })}
+                                            </span>
+                                            {item.shortcut.map(|key| view! {
+                                                <kbd class="ak-player-kbd">{key}</kbd>
                                             })}
                                         </button>
                                     }
                                 }).collect_view()}
                             </div>
                         </div>
-                    }
-                })
-            }}
+                    })
+                }}
 
-            {move || {
-                let list = toggles.get();
-                (!list.is_empty()).then(|| view! {
-                    <div class="ak-player-settings-section">
-                        <div class="ak-player-settings-list">
-                            {list.into_iter().map(|item| {
-                                let key = item.key.clone();
-                                let checked = item.checked;
-                                view! {
-                                    <button type="button" class="ak-player-toggle-row"
-                                        role="switch"
-                                        aria-checked=if checked { "true" } else { "false" }
-                                        disabled=item.disabled
-                                        on:click=move |_| {
-                                            if let Some(callback) = on_toggle {
-                                                callback.run((key.clone(), !checked));
-                                            }
-                                        }>
-                                        <span class="ak-player-row-text">
-                                            <span>{item.label}</span>
-                                            {item.description.map(|desc| view! { <small>{desc}</small> })}
-                                        </span>
-                                        <span class="ak-player-switch" data-checked=checked.then_some("") aria-hidden="true">
-                                            <span class="ak-player-switch-thumb"></span>
-                                        </span>
-                                    </button>
-                                }
-                            }).collect_view()}
-                        </div>
-                    </div>
-                })
-            }}
-
-            {move || {
-                let list = actions.get();
-                (!list.is_empty()).then(|| view! {
-                    <div class="ak-player-settings-section">
-                        <div class="ak-player-settings-list">
-                            {list.into_iter().map(|item| {
-                                let key = item.key.clone();
-                                view! {
-                                    <button type="button" class="ak-player-action-row"
-                                        on:click=move |_| {
-                                            if let Some(callback) = on_action {
-                                                callback.run(key.clone());
-                                            }
-                                        }>
-                                        <span class="ak-player-row-text">
-                                            <span>{item.label}</span>
-                                            {item.detail.map(|detail| view! { <small>{detail}</small> })}
-                                        </span>
-                                        {item.shortcut.map(|key| view! {
-                                            <kbd class="ak-player-kbd">{key}</kbd>
-                                        })}
-                                    </button>
-                                }
-                            }).collect_view()}
-                        </div>
-                    </div>
-                })
-            }}
-
-            {children.map(|content| view! {
-                <div class="ak-player-settings-section">{content()}</div>
-            })}
+                {children.map(|content| view! {
+                    <div class="ak-player-settings-section">{content()}</div>
+                })}
+            </div>
         </div>
     }
     .into_any()

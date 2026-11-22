@@ -1,5 +1,5 @@
 use aikyatchi::*;
-use leptos::prelude::*;
+use leptos::{prelude::*, wasm_bindgen::JsCast};
 
 const IMMERSION: [f64; 30] = [
     1.1, 2.2, 1.8, 3.5, 2.2, 2.7, 4.0, 2.6, 4.1, 3.6, 5.2, 3.1, 4.7, 5.3, 3.8, 5.8, 3.8, 4.8, 4.1,
@@ -656,10 +656,27 @@ fn scene_palette(time: f64) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+// A blob keeps the small fixture seekable on static servers without HTTP range support.
+async fn sample_video_url() -> Result<String, leptos::wasm_bindgen::JsValue> {
+    use wasm_bindgen_futures::JsFuture;
+    let response = JsFuture::from(window().fetch_with_str("./player-sample.webm"))
+        .await?
+        .dyn_into::<web_sys::Response>()?;
+    if !response.ok() {
+        return Err(response.status().into());
+    }
+    let blob = JsFuture::from(response.blob()?)
+        .await?
+        .dyn_into::<web_sys::Blob>()?;
+    web_sys::Url::create_object_url_with_blob(&blob)
+}
+
 #[component]
 pub fn Player() -> impl IntoView {
     let duration = 285.0_f64;
-    let current_time = RwSignal::new(22.0_f64);
+    let initial_time = 22.0;
+    let current_time = RwSignal::new(initial_time);
+    let video = NodeRef::<leptos::html::Video>::new();
     let playing = RwSignal::new(false);
     let controls_visible = RwSignal::new(true);
     let buffering = RwSignal::new(false);
@@ -674,16 +691,99 @@ pub fn Player() -> impl IntoView {
     let quality = RwSignal::new("1080p".to_owned());
     let loop_playback = RwSignal::new(false);
     let auto_advance = RwSignal::new(true);
-    let force_pill = RwSignal::new(true);
     let hover_time = RwSignal::new(None::<f64>);
     let feedback_seq = RwSignal::new(0_u64);
     let feedback = RwSignal::new(None::<PlayerFeedbackState>);
     let last_action = RwSignal::new("Ready — hover the timeline or trigger controls.".to_owned());
+    let sample_src = RwSignal::new(None::<String>);
+    on_cleanup(move || {
+        if let Some(Some(url)) = sample_src.try_get_untracked() {
+            let _ = web_sys::Url::revoke_object_url(&url);
+        }
+    });
+    leptos::task::spawn_local(async move {
+        match sample_video_url().await {
+            Ok(url) => {
+                if let Some(Some(url)) = sample_src.try_set(Some(url)) {
+                    let _ = web_sys::Url::revoke_object_url(&url);
+                }
+            }
+            Err(_) => {
+                last_action.try_set("Could not load the sample video".into());
+            }
+        }
+    });
 
+    let seek = move |time: f64| {
+        let time = time.clamp(0.0, duration);
+        if let Some(video) = video.get_untracked() {
+            video.set_current_time(time);
+        }
+        current_time.set(time);
+    };
+    let set_playing = move |next: bool| {
+        let Some(video) = video.get_untracked() else {
+            return;
+        };
+        if next {
+            match video.play() {
+                Ok(promise) => {
+                    leptos::task::spawn_local(async move {
+                        if let Err(error) = wasm_bindgen_futures::JsFuture::from(promise).await
+                            && !error
+                                .dyn_ref::<web_sys::DomException>()
+                                .is_some_and(|error| error.name() == "AbortError")
+                        {
+                            last_action.try_set("Could not start the sample video".into());
+                        }
+                    });
+                }
+                Err(_) => last_action.set("Could not start the sample video".into()),
+            }
+        } else {
+            let _ = video.pause();
+        }
+    };
+    let toggle_playback = move || {
+        if let Some(video) = video.get_untracked() {
+            set_playing(video.paused());
+        }
+    };
+    let sync_time = move |_| {
+        if let Some(video) = video.get_untracked() {
+            current_time.set(video.current_time().min(duration));
+        }
+    };
+    Effect::new(move |_| {
+        let (level, silent, rate, looping) =
+            (volume.get(), muted.get(), speed.get(), loop_playback.get());
+        if let Some(video) = video.get() {
+            video.set_volume(level);
+            video.set_muted(silent);
+            video.set_playback_rate(rate);
+            video.set_loop(looping);
+        }
+    });
+
+    let toast_seq = RwSignal::new(0_u64);
+    let toast_state = RwSignal::new(None::<PlayerNotificationState>);
     let push_feedback = move |event: PlayerFeedbackEvent, note: String| {
-        let next_id = feedback_seq.get_untracked() + 1;
-        feedback_seq.set(next_id);
-        feedback.set(Some(PlayerFeedbackState::new(next_id, event)));
+        let notice = match &event {
+            PlayerFeedbackEvent::Speed(rate) => Some((format!("Speed {rate}×"), None)),
+            PlayerFeedbackEvent::Custom { label, detail } => Some((label.clone(), detail.clone())),
+            _ => None,
+        };
+        if let Some((title, detail)) = notice {
+            let id = toast_seq.get_untracked() + 1;
+            toast_seq.set(id);
+            let mut state = PlayerNotificationState::new(id, PlayerNotificationStatus::Info, title);
+            state.detail = detail;
+            toast_state.set(Some(state));
+        } else {
+            let id = feedback_seq.get_untracked() + 1;
+            feedback_seq.set(id);
+            feedback.set(Some(PlayerFeedbackState::new(id, event)));
+        }
         last_action.set(note);
     };
 
@@ -777,10 +877,9 @@ pub fn Player() -> impl IntoView {
     let sidebar_open = RwSignal::new(false);
     let stream_info_open = RwSignal::new(false);
     let saved_speed = RwSignal::new(None::<f64>);
-    let frameless_dock = RwSignal::new(false);
+    let frameless_dock = RwSignal::new(true);
     let capture_state = RwSignal::new(PlayerActionState::Idle);
-    let toast_seq = RwSignal::new(0_u64);
-    let toast_state = RwSignal::new(None::<PlayerToastState>);
+    let capture_id = RwSignal::new(0_u64);
 
     let sample_cues = vec![
         PlayerCueItem::new(
@@ -867,37 +966,48 @@ pub fn Player() -> impl IntoView {
         let id = toast_seq.get_untracked() + 1;
         toast_seq.set(id);
         let stamp = format_player_time(current_time.get_untracked());
+        capture_id.set(id);
         capture_state.set(PlayerActionState::Pending);
-        toast_state.set(Some(PlayerToastState::new(
+        toast_state.set(Some(PlayerNotificationState::new(
             id,
-            PlayerToastStatus::Pending,
+            PlayerNotificationStatus::Pending,
             "Updating...",
         )));
         last_action.set(format!("Updating last card at {stamp}..."));
         set_timeout(
             move || {
-                if toast_seq.get_untracked() != id {
+                let Some(still_pending) = toast_state
+                    .try_with_untracked(|state| state.as_ref().is_some_and(|state| state.id == id))
+                else {
                     return;
-                }
+                };
                 if succeed {
                     capture_state.set(PlayerActionState::Success);
-                    toast_state.set(Some(
-                        PlayerToastState::new(id, PlayerToastStatus::Success, "Updated")
-                            .with_detail(stamp.clone())
-                            .with_auto_dismiss_ms(3200),
-                    ));
+                    if still_pending {
+                        toast_state.set(Some(
+                            PlayerNotificationState::new(
+                                id,
+                                PlayerNotificationStatus::Success,
+                                "Updated",
+                            )
+                            .with_detail(stamp.clone()),
+                        ));
+                    }
                     last_action.set(format!("Updated last card at {stamp}"));
                 } else {
                     capture_state.set(PlayerActionState::Error);
-                    toast_state.set(Some(
-                        PlayerToastState::new(id, PlayerToastStatus::Error, "Update failed")
-                            .with_auto_dismiss_ms(3600),
-                    ));
+                    if still_pending {
+                        toast_state.set(Some(PlayerNotificationState::new(
+                            id,
+                            PlayerNotificationStatus::Error,
+                            "Update failed",
+                        )));
+                    }
                     last_action.set("Update failed".into());
                 }
                 set_timeout(
                     move || {
-                        if toast_seq.get_untracked() == id {
+                        if capture_id.try_get_untracked() == Some(id) {
                             capture_state.set(PlayerActionState::Idle);
                         }
                     },
@@ -922,26 +1032,24 @@ pub fn Player() -> impl IntoView {
             }
         }
         match event.key().as_str() {
-            " " => {
+            " " if !event.repeat()
+                && !event.target().is_some_and(|target| {
+                    target
+                        .dyn_ref::<leptos::web_sys::Element>()
+                        .is_some_and(|el| {
+                            el.closest("button, a, [contenteditable]")
+                                .ok()
+                                .flatten()
+                                .is_some()
+                        })
+                }) =>
+            {
                 event.prevent_default();
-                let next = !playing.get_untracked();
-                playing.set(next);
-                push_feedback(
-                    if next {
-                        PlayerFeedbackEvent::Play
-                    } else {
-                        PlayerFeedbackEvent::Pause
-                    },
-                    if next {
-                        "Playing (Space)".into()
-                    } else {
-                        "Paused (Space)".into()
-                    },
-                );
+                toggle_playback();
             }
             "j" | "J" => {
                 let next = (current_time.get_untracked() - 10.0).clamp(0.0, duration);
-                current_time.set(next);
+                seek(next);
                 push_feedback(
                     PlayerFeedbackEvent::Seek(-10.0),
                     format!("Seeked to {} (J)", format_player_time(next)),
@@ -949,7 +1057,7 @@ pub fn Player() -> impl IntoView {
             }
             "l" | "L" => {
                 let next = (current_time.get_untracked() + 10.0).clamp(0.0, duration);
-                current_time.set(next);
+                seek(next);
                 push_feedback(
                     PlayerFeedbackEvent::Seek(10.0),
                     format!("Seeked to {} (L)", format_player_time(next)),
@@ -967,24 +1075,36 @@ pub fn Player() -> impl IntoView {
                     },
                 );
             }
-            "s" | "S" => {
-                let target = if current_time.get_untracked() >= 250.0 {
+            "ArrowUp" | "ArrowDown"
+                if event.target().is_some_and(|target| {
+                    target
+                        .dyn_ref::<leptos::web_sys::Element>()
+                        .is_some_and(|el| el.closest("[data-ak-player]").ok().flatten().is_some())
+                }) =>
+            {
+                event.prevent_default();
+                let delta = if event.key() == "ArrowUp" {
+                    0.05
+                } else {
+                    -0.05
+                };
+                let baseline = if muted.get_untracked() {
                     0.0
                 } else {
-                    35.0
+                    volume.get_untracked()
                 };
-                current_time.set(target);
+                let next = (baseline + delta).clamp(0.0, 1.0);
+                volume.set(next);
+                muted.set(false);
                 push_feedback(
-                    PlayerFeedbackEvent::Custom {
-                        label: if target == 0.0 {
-                            "Restarted".into()
-                        } else {
-                            "Skipped intro".into()
-                        },
-                        detail: Some(format_player_time(target)),
-                    },
-                    format!("Jumped to {} (S)", format_player_time(target)),
+                    PlayerFeedbackEvent::Volume(next, false),
+                    format!("Volume {:.0}%", next * 100.0),
                 );
+            }
+            "p" | "P" if !event.repeat() => pip_on.update(|active| *active = !*active),
+            "s" | "S" if current_time.get_untracked() < 35.0 => {
+                seek(35.0);
+                last_action.set("Skipped intro".into());
             }
             _ => {}
         }
@@ -1045,7 +1165,7 @@ pub fn Player() -> impl IntoView {
     let actions_sig = Signal::derive(move || {
         let mut list = vec![
             PlayerSettingAction::new("stats", "Stream info")
-                .with_detail("AV1 · 48 kHz")
+                .with_detail("VP9 · 48 kHz")
                 .with_shortcut("I"),
             PlayerSettingAction::new("reset-speed", "Reset speed")
                 .with_detail("1×")
@@ -1083,9 +1203,7 @@ pub fn Player() -> impl IntoView {
                         }.into_any()
                     }
                     on_press=Callback::new(move |_| {
-                        let next = !playing.get_untracked();
-                        playing.set(next);
-                        last_action.set(if next { "Playing".into() } else { "Paused".into() });
+                        toggle_playback();
                     }) />
             }
             .into_any(),
@@ -1097,8 +1215,11 @@ pub fn Player() -> impl IntoView {
                     icon=|| player_icon("M11 6 5 12l6 6M19 6l-6 6 6 6")
                     on_press=Callback::new(move |_| {
                         let next = (current_time.get_untracked() - 10.0).clamp(0.0, duration);
-                        current_time.set(next);
-                        last_action.set(format!("Seeked to {}", format_player_time(next)));
+                        seek(next);
+                        push_feedback(
+                            PlayerFeedbackEvent::Seek(-10.0),
+                            format!("Seeked to {}", format_player_time(next)),
+                        );
                     }) />
             }
             .into_any(),
@@ -1110,8 +1231,11 @@ pub fn Player() -> impl IntoView {
                     icon=|| player_icon("M13 6l6 6-6 6M5 6l6 6-6 6")
                     on_press=Callback::new(move |_| {
                         let next = (current_time.get_untracked() + 10.0).clamp(0.0, duration);
-                        current_time.set(next);
-                        last_action.set(format!("Seeked to {}", format_player_time(next)));
+                        seek(next);
+                        push_feedback(
+                            PlayerFeedbackEvent::Seek(10.0),
+                            format!("Seeked to {}", format_player_time(next)),
+                        );
                     }) />
             }
             .into_any(),
@@ -1124,10 +1248,7 @@ pub fn Player() -> impl IntoView {
                         if level > 0.0 && muted.get_untracked() {
                             muted.set(false);
                         }
-                        push_feedback(
-                            PlayerFeedbackEvent::Volume(level, false),
-                            format!("Volume {}%", (level * 100.0).round() as u32),
-                        );
+                        last_action.set(format!("Volume {}%", (level * 100.0).round() as u32));
                     })
                     on_mute_toggle=Callback::new(move |_| {
                         let next = !muted.get_untracked();
@@ -1169,7 +1290,7 @@ pub fn Player() -> impl IntoView {
                         toast_seq.set(id);
                         let stamp = format_player_time(current_time.get_untracked());
                         toast_state.set(Some(
-                            PlayerToastState::new(id, PlayerToastStatus::Info, "Bookmarked")
+                            PlayerNotificationState::new(id, PlayerNotificationStatus::Info, "Bookmarked")
                                 .with_detail(stamp.clone())
                                 .with_auto_dismiss_ms(2400),
                         ));
@@ -1297,24 +1418,7 @@ pub fn Player() -> impl IntoView {
         }
     };
 
-    let show_pill = Signal::derive(move || {
-        let t = current_time.get();
-        force_pill.get() || t < 35.0 || t >= 250.0
-    });
-    let pill_label = Signal::derive(move || {
-        if current_time.get() >= 250.0 {
-            "Next chapter".to_owned()
-        } else {
-            "Skip intro".to_owned()
-        }
-    });
-    let pill_detail = Signal::derive(move || {
-        if current_time.get() >= 250.0 {
-            Some("4:45".to_owned())
-        } else {
-            Some("0:35".to_owned())
-        }
-    });
+    let show_pill = Signal::derive(move || current_time.get() < 35.0);
 
     let segments_sig = RwSignal::new(segments);
     let buffered_sig = RwSignal::new(buffered);
@@ -1335,8 +1439,6 @@ pub fn Player() -> impl IntoView {
                             on_change=Callback::new(move |checked| buffering.set(checked)) />
                         <Checkbox label="Multi-quality stream (2+)" checked=multi_quality
                             on_change=Callback::new(move |checked| multi_quality.set(checked)) />
-                        <Checkbox label="Pin action pill" checked=force_pill
-                            on_change=Callback::new(move |checked| force_pill.set(checked)) />
                     </div>
                     <div class="ak-cluster">
                         <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
@@ -1345,17 +1447,12 @@ pub fn Player() -> impl IntoView {
                             on_press=Callback::new(move |_| trigger_capture(false))>"Capture (error)"</Button>
                         <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
                             on_press=Callback::new(move |_| {
-                                let next = !playing.get_untracked();
-                                playing.set(next);
-                                push_feedback(
-                                    if next { PlayerFeedbackEvent::Play } else { PlayerFeedbackEvent::Pause },
-                                    if next { "Playback resumed".into() } else { "Playback paused".into() },
-                                );
-                            })>"Pulse Play/Pause"</Button>
+                                toggle_playback();
+                            })>"Play / Pause"</Button>
                         <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
                             on_press=Callback::new(move |_| {
                                 let next = (current_time.get_untracked() - 10.0).clamp(0.0, duration);
-                                current_time.set(next);
+                                seek(next);
                                 push_feedback(
                                     PlayerFeedbackEvent::Seek(-10.0),
                                     format!("Seeked backward to {}", format_player_time(next)),
@@ -1364,7 +1461,7 @@ pub fn Player() -> impl IntoView {
                         <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
                             on_press=Callback::new(move |_| {
                                 let next = (current_time.get_untracked() + 10.0).clamp(0.0, duration);
-                                current_time.set(next);
+                                seek(next);
                                 push_feedback(
                                     PlayerFeedbackEvent::Seek(10.0),
                                     format!("Seeked forward to {}", format_player_time(next)),
@@ -1379,7 +1476,7 @@ pub fn Player() -> impl IntoView {
                                     PlayerFeedbackEvent::Volume(next, false),
                                     format!("Volume set to {}%", (next * 100.0).round() as u32),
                                 );
-                            })>"Pulse Volume"</Button>
+                            })>"Show volume"</Button>
                     </div>
                 </div>
 
@@ -1393,20 +1490,20 @@ pub fn Player() -> impl IntoView {
                             active_key=active_cue_key
                             row_actions=cue_row_actions
                             on_select=Callback::new(move |cue: PlayerCueItem| {
-                                current_time.set(cue.start);
+                                seek(cue.start);
                                 last_action.set(format!("Jumped to cue at {}", format_player_time(cue.start)));
                             })
                             on_row_action=Callback::new(move |(cue_key, act_key): (String, String)| {
                                 if let Some(cue) = cues_sig.with_untracked(|list| list.iter().find(|c| c.key == cue_key).cloned()) {
                                     if act_key == "replay" {
-                                        current_time.set(cue.start);
-                                        playing.set(true);
+                                        seek(cue.start);
+                                        set_playing(true);
                                         last_action.set(format!("Replaying cue at {}", format_player_time(cue.start)));
                                     } else {
                                         let id = toast_seq.get_untracked() + 1;
                                         toast_seq.set(id);
                                         toast_state.set(Some(
-                                            PlayerToastState::new(id, PlayerToastStatus::Info, "Bookmarked")
+                                            PlayerNotificationState::new(id, PlayerNotificationStatus::Info, "Bookmarked")
                                                 .with_detail(format_player_time(cue.start))
                                                 .with_auto_dismiss_ms(2400),
                                         ));
@@ -1419,6 +1516,7 @@ pub fn Player() -> impl IntoView {
                 <MediaPlayer
                     label="Sample documentary player"
                     controls_visible=controls_visible
+                    auto_hide_ms=5000
                     frameless_dock=frameless_dock
                     fullscreen=fullscreen
                     on_fullscreen_change=Callback::new(move |active| {
@@ -1441,16 +1539,11 @@ pub fn Player() -> impl IntoView {
                     seek_step=5.0
                     hold_speed=2.0
                     on_surface_click=Callback::new(move |_| {
-                        let next = !playing.get_untracked();
-                        playing.set(next);
-                        push_feedback(
-                            if next { PlayerFeedbackEvent::Play } else { PlayerFeedbackEvent::Pause },
-                            if next { "Playing".into() } else { "Paused".into() },
-                        );
+                        toggle_playback();
                     })
                     on_surface_seek=Callback::new(move |delta: f64| {
                         let next = (current_time.get_untracked() + delta).clamp(0.0, duration);
-                        current_time.set(next);
+                        seek(next);
                         last_action.set(format!("Seeked to {}", format_player_time(next)));
                     })
                     on_hold_speed=Callback::new(move |active| {
@@ -1474,8 +1567,8 @@ pub fn Player() -> impl IntoView {
                         })}
                     }
                     feedback=move || view! { <PlayerFeedback state=feedback /> }
-                    toast=move || view! {
-                        <PlayerToast
+                    notification=move || view! {
+                        <PlayerNotification
                             state=toast_state
                             on_dismiss=Callback::new(move |_| toast_state.set(None)) />
                     }
@@ -1486,9 +1579,9 @@ pub fn Player() -> impl IntoView {
                             subtitle="Sample documentary stream"
                             on_close=Callback::new(move |_| stream_info_open.set(false))>
                             <dl class="demo-stream-stats">
-                                <div><dt>"Video codec"</dt><dd>"AV1 (av01.0.08M.10)"</dd></div>
-                                <div><dt>"Resolution"</dt><dd>{move || format!("{} · 60 fps", quality.get())}</dd></div>
-                                <div><dt>"Audio"</dt><dd>"Opus · 48 kHz · Stereo"</dd></div>
+                                <div><dt>"Video codec"</dt><dd>"VP9"</dd></div>
+                                <div><dt>"Resolution"</dt><dd>"640 × 360 · 15 fps"</dd></div>
+                                <div><dt>"Audio"</dt><dd>"Opus · 48 kHz · Mono"</dd></div>
                                 <div><dt>"Playback rate"</dt><dd>{move || format!("{}×", speed.get())}</dd></div>
                                 <div><dt>"Position"</dt><dd>{move || format!("{} / {}", format_player_time(current_time.get()), format_player_time(duration))}</dd></div>
                                 <div><dt>"Buffered"</dt><dd>"2 ranges (0:00–2:22, 2:45–3:52)"</dd></div>
@@ -1497,15 +1590,14 @@ pub fn Player() -> impl IntoView {
                     }
                     action_pill=move || view! {
                         <PlayerActionPill
-                            label=pill_label
-                            detail=pill_detail
+                            label="Skip intro"
+                            detail="0:35"
                             shortcut="S"
                             visible=show_pill
                             icon=|| player_icon("M5 5l8 7-8 7zM15 5v14")
                             on_press=Callback::new(move |_| {
-                                let target = if current_time.get_untracked() >= 250.0 { 0.0 } else { 35.0 };
-                                current_time.set(target);
-                                last_action.set(format!("Jumped to {}", format_player_time(target)));
+                                seek(35.0);
+                                last_action.set("Skipped intro".into());
                             }) />
                     }
                     controls=move || view! {
@@ -1530,7 +1622,7 @@ pub fn Player() -> impl IntoView {
                                 }}
                             }
                             on_seek=Callback::new(move |time| {
-                                current_time.set(time);
+                                seek(time);
                                 last_action.set(format!("Scrubbed to {}", format_player_time(time)));
                             })
                             on_hover=Callback::new(move |time| hover_time.set(time)) />
@@ -1561,6 +1653,10 @@ pub fn Player() -> impl IntoView {
                                     on_close=Callback::new(move |_| settings_open.set(false))
                                     speed=speed
                                     on_speed_change=Callback::new(move |rate| {
+                                        if !(0.25..=4.0).contains(&rate) {
+                                            last_action.set("Use a playback speed between 0.25× and 4×".into());
+                                            return;
+                                        }
                                         speed.set(rate);
                                         push_feedback(
                                             PlayerFeedbackEvent::Speed(rate),
@@ -1610,26 +1706,26 @@ pub fn Player() -> impl IntoView {
                                     }) />
                             } />
                     }>
-                    <div class="demo-player-stage">
-                        {move || {
-                            let t = current_time.get();
-                            let (chapter, color, path) = scene_palette(t);
-                            view! {
-                                <svg class="demo-stage-art" viewBox="0 0 180 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-                                    <rect width="180" height="100" fill="var(--ak-bg)" />
-                                    <circle cx="140" cy="24" r="14" fill=color opacity="0.2" />
-                                    <path d=path fill=color opacity="0.28" stroke=color stroke-width="1" />
-                                </svg>
-                                <div class="demo-stage-paused"
-                                    data-visible=move || (!playing.get() && controls_visible.get()).then_some("")
-                                    aria-hidden=move || (playing.get() || !controls_visible.get()).then_some("true")>
-                                    <span>"Paused"</span>
-                                    <span aria-hidden="true">"·"</span>
-                                    <span>{chapter}</span>
-                                </div>
+                    <video node_ref=video src=move || sample_src.get() preload="auto" playsinline
+                        tabindex="0" aria-label="Sample documentary"
+                        on:loadedmetadata=move |_| seek(initial_time)
+                        on:timeupdate=sync_time
+                        on:seeked=sync_time
+                        on:play=move |_| {
+                            playing.set(true);
+                            push_feedback(PlayerFeedbackEvent::Play, "Playing".into());
+                        }
+                        on:pause=move |_| {
+                            playing.set(false);
+                            if video.get_untracked().is_some_and(|video| !video.ended()) {
+                                push_feedback(PlayerFeedbackEvent::Pause, "Paused".into());
                             }
-                        }}
-                    </div>
+                        }
+                        on:ended=move |_| {
+                            playing.set(false);
+                            last_action.set("Playback ended".into());
+                        }
+                        on:error=move |_| last_action.set("Could not load the sample video".into()) />
                 </MediaPlayer>
                 </PlayerLayout>
 

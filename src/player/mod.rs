@@ -60,7 +60,7 @@ pub fn MediaPlayer(
     #[prop(optional)]
     on_fullscreen_change: Option<Callback<bool>>,
     #[prop(optional, into)] pip: Signal<bool>,
-    /// Fires when Document Picture-in-Picture (or floating PiP fallback) opens or closes.
+    /// Synchronizes host state when the browser opens or closes Picture-in-Picture.
     #[prop(optional)]
     on_pip_change: Option<Callback<bool>>,
     /// Horizontal placement of the floating action pill above the dock. Defaults to bottom-left (`Start`).
@@ -96,12 +96,19 @@ pub fn MediaPlayer(
     /// Persistent informational modal slot (typically `PlayerInfoModal`).
     #[prop(optional, into)]
     modal: Option<ViewFn>,
-    /// Non-intrusive top-right status toast slot (typically `PlayerToast`).
+    /// Status slot for existing callers using `PlayerToast`.
     #[prop(optional, into)]
     toast: Option<ViewFn>,
+    /// Status notifications, typically a `PlayerNotification`.
+    #[prop(optional, into)]
+    notification: Option<ViewFn>,
+    /// Hide controls after this many milliseconds of inactivity during video playback.
+    /// Zero leaves visibility entirely to the host.
+    #[prop(optional)]
+    auto_hide_ms: u32,
     /// Removes the solid surface fill, border, and shadow behind the control dock while
     /// preserving legibility over light and dark media frames.
-    #[prop(optional, into)]
+    #[prop(default = true.into(), into)]
     frameless_dock: Signal<bool>,
     #[prop(optional, into)] class: String,
 ) -> impl IntoView {
@@ -127,6 +134,7 @@ pub fn MediaPlayer(
             data-ak-player=""
             data-pill-align=pill_align.name()
             data-seek-step=safe_step.to_string()
+            data-auto-hide-ms=(auto_hide_ms > 0).then(|| auto_hide_ms.to_string())
             data-gestures=has_gestures.then_some("")
             data-controls-visible=move || controls_visible.get().then_some("")
             data-frameless-dock=move || frameless_dock.get().then_some("")
@@ -183,10 +191,8 @@ pub fn MediaPlayer(
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m11 6-6 6 6 6M19 6l-6 6 6 6" />
                 </svg>
-                <span data-ak-seek-label=""></span>
             </div>
             <div class="ak-player-seek-pulse" data-side="right" data-ak-seek-pulse="right" aria-hidden="true">
-                <span data-ak-seek-label=""></span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m13 6 6 6-6 6M5 6l6 6-6 6" />
@@ -204,7 +210,7 @@ pub fn MediaPlayer(
             {controls.map(|slot| view! {
                 <div class="ak-player-dock" data-ak-player-dock="">{slot.run()}</div>
             })}
-            {toast.map(|slot| view! {
+            {notification.or(toast).map(|slot| view! {
                 <div class="ak-player-toast-slot">{slot.run()}</div>
             })}
             {modal.map(|slot| view! {
@@ -245,142 +251,64 @@ impl PlayerFeedbackState {
     }
 }
 
-/// Crisp, brief overlay feedback for playback actions (play/pause, seek delta, volume, speed).
+/// Icon-only playback feedback and status notifications for indirect actions.
 #[component]
 pub fn PlayerFeedback(
     #[prop(into)] state: Signal<Option<PlayerFeedbackState>>,
     #[prop(optional, into)] class: String,
 ) -> impl IntoView {
-    view! {
-        <div class=format!("ak-player-feedback {class}") aria-live="polite" aria-atomic="true"
-            data-ak-player-feedback=""
-            data-ak-feedback-id=move || state.read().as_ref().map(|item| item.id.to_string())
-            data-ak-feedback-duration=move || {
-                state.read().as_ref().map(|item| match item.event {
-                    PlayerFeedbackEvent::Custom { .. } => "2600",
-                    _ => "950",
-                })
-            }>
-            {move || state.get().map(|item| {
-                let (kind, icon, primary, secondary, meter) = match item.event {
-                    PlayerFeedbackEvent::Play => (
-                        "icon",
-                        view! {
-                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <path d="M8 5.5v13l10.5-6.5z" />
-                            </svg>
-                        }.into_any(),
-                        "Play".to_owned(),
-                        None,
-                        None,
-                    ),
-                    PlayerFeedbackEvent::Pause => (
-                        "icon",
-                        view! {
-                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <rect x="6.5" y="5.5" width="4" height="13" rx="1" />
-                                <rect x="13.5" y="5.5" width="4" height="13" rx="1" />
-                            </svg>
-                        }.into_any(),
-                        "Pause".to_owned(),
-                        None,
-                        None,
-                    ),
-                    PlayerFeedbackEvent::Seek(delta) => {
-                        let rounded = delta.round() as i64;
-                        let text = if rounded >= 0 {
-                            format!("+{rounded}s")
-                        } else {
-                            format!("{rounded}s")
-                        };
-                        let icon = if rounded >= 0 {
-                            view! {
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="m13 6 6 6-6 6M5 6l6 6-6 6" />
-                                </svg>
-                            }.into_any()
-                        } else {
-                            view! {
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="m11 6-6 6 6 6M19 6l-6 6 6 6" />
-                                </svg>
-                            }.into_any()
-                        };
-                        ("badge", icon, text, None, None)
-                    }
-                    PlayerFeedbackEvent::Volume(level, muted) => {
-                        let pct = if muted {
-                            0
-                        } else if level.is_finite() {
-                            (level.clamp(0.0, 1.0) * 100.0).round() as u32
-                        } else {
-                            0
-                        };
-                        let icon = if muted || pct == 0 {
-                            view! {
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M11 5 6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6" />
-                                </svg>
-                            }.into_any()
-                        } else {
-                            view! {
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.8 5.8a9 9 0 0 1 0 12.4" />
-                                </svg>
-                            }.into_any()
-                        };
-                        (
-                            "volume",
-                            icon,
-                            if muted { "Muted".into() } else { format!("{pct}%") },
-                            None,
-                            Some(pct),
-                        )
-                    }
-                    PlayerFeedbackEvent::Speed(rate) => {
-                        let text = format!("{:.2}", if rate.is_finite() && rate > 0.0 { rate } else { 1.0 })
-                            .trim_end_matches('0')
-                            .trim_end_matches('.')
-                            .to_owned() + "×";
-                        let icon = view! {
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <circle cx="12" cy="12" r="9" />
-                                <path d="M12 7v5l3 2" />
-                            </svg>
-                        }.into_any();
-                        ("badge", icon, text, None, None)
-                    }
-                    PlayerFeedbackEvent::Custom { label, detail } => {
-                        let icon = view! {
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <circle cx="12" cy="12" r="9" />
-                                <path d="M12 8v4m0 4h.01" />
-                            </svg>
-                        }.into_any();
-                        ("notice", icon, label, detail, None)
-                    }
-                };
-                view! {
-                    <div class="ak-player-feedback-card" data-kind=kind data-ak-feedback-card="">
-                        <span class="ak-player-feedback-icon">{icon}</span>
-                        <span class="ak-player-feedback-text">
-                            <strong>{primary}</strong>
-                            {secondary.map(|text| view! { <small>{text}</small> })}
-                        </span>
-                        {meter.map(|pct| view! {
-                            <span class="ak-player-feedback-meter" aria-hidden="true">
-                                <span style:inline-size=format!("{pct}%")></span>
-                            </span>
-                        })}
-                    </div>
+    let notification = Signal::derive(move || {
+        state.with(|state| {
+            let item = state.as_ref()?;
+            let notice = match &item.event {
+                PlayerFeedbackEvent::Speed(rate) => PlayerNotificationState::new(
+                    item.id,
+                    PlayerNotificationStatus::Info,
+                    format!("{rate}×"),
+                ),
+                PlayerFeedbackEvent::Custom { label, detail } => {
+                    let mut notice = PlayerNotificationState::new(
+                        item.id,
+                        PlayerNotificationStatus::Info,
+                        label,
+                    );
+                    notice.detail.clone_from(detail);
+                    notice
                 }
+                _ => return None,
+            };
+            Some(notice)
+        })
+    });
+
+    view! {
+        <div class=format!("ak-player-feedback {class}") data-ak-player-feedback=""
+            data-ak-feedback-id=move || state.read().as_ref().map(|item| item.id.to_string())
+            data-ak-feedback-volume=move || state.with(|item| {
+                item.as_ref().is_some_and(|item| matches!(item.event, PlayerFeedbackEvent::Volume(..))).then_some("")
+            })>
+            {move || state.with(|state| {
+                let (kind, label, path) = match state.as_ref()?.event {
+                    PlayerFeedbackEvent::Play => ("play", "Play", "M7 5v14l12-7z"),
+                    PlayerFeedbackEvent::Pause => ("pause", "Pause", "M6 5h4v14H6zM14 5h4v14h-4z"),
+                    PlayerFeedbackEvent::Seek(delta) if delta < 0.0 =>
+                        ("left", "Rewind", "M11 5v14l-9-7zM21 5v14l-9-7z"),
+                    PlayerFeedbackEvent::Seek(_) =>
+                        ("right", "Fast forward", "M3 5v14l9-7zM13 5v14l9-7z"),
+                    _ => return None,
+                };
+                Some(view! {
+                    <div class="ak-player-feedback-card" data-kind=kind data-ak-feedback-card=""
+                        role="img" aria-label=label>
+                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d=path />
+                        </svg>
+                    </div>
+                })
             })}
+            <div class="ak-player-toast-slot">
+                <PlayerNotification state=notification />
+            </div>
         </div>
     }
     .into_any()
@@ -533,7 +461,7 @@ impl PlayerToastState {
             title: title.into(),
             detail: None,
             actions: Vec::new(),
-            auto_dismiss_ms: 3200,
+            auto_dismiss_ms: 1000,
         }
     }
 
@@ -556,11 +484,14 @@ impl PlayerToastState {
     }
 }
 
-/// Non-intrusive top-right status toast that morphs seamlessly in place from `Pending`
-/// to `Success`/`Error`, pauses auto-dismiss on hover, and never blocks the rest of the video.
+pub type PlayerNotificationState = PlayerToastState;
+pub type PlayerNotificationStatus = PlayerToastStatus;
+pub type PlayerNotificationAction = PlayerToastAction;
+
+/// Status notification with an optional countdown, actions, and pending state.
 #[component]
-pub fn PlayerToast(
-    #[prop(into)] state: Signal<Option<PlayerToastState>>,
+pub fn PlayerNotification(
+    #[prop(into)] state: Signal<Option<PlayerNotificationState>>,
     #[prop(optional)] on_dismiss: Option<Callback<()>>,
     #[prop(optional)] on_action: Option<Callback<String>>,
     #[prop(optional, into)] class: String,
@@ -660,11 +591,15 @@ pub fn PlayerToast(
                         </div>
                     })
                 }}
+                <span class="ak-player-notification-countdown" aria-hidden="true"></span>
             </div>
         </div>
     }
     .into_any()
 }
+
+pub use PlayerNotification as PlayerToast;
+pub use PlayerNotificationProps as PlayerToastProps;
 
 #[cfg(test)]
 mod tests {

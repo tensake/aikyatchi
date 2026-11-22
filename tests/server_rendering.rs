@@ -116,7 +116,7 @@ fn media_player_components_render_on_the_server() {
                     <PlayerCueSidebar title="Transcript" open=true cues=cues.clone()
                         active_key=Some("c1".to_owned()) />
                 }>
-                <MediaPlayer controls_visible=true
+                <MediaPlayer controls_visible=true auto_hide_ms=5000
                     subtitles=|| view! { <span>"Subtitle line"</span> }
                     feedback=|| view! {
                         <PlayerFeedback state=Some(PlayerFeedbackState::new(1, PlayerFeedbackEvent::Seek(10.0))) />
@@ -124,8 +124,8 @@ fn media_player_components_render_on_the_server() {
                     action_pill=|| view! {
                         <PlayerActionPill label="Skip intro" shortcut="S" visible=true />
                     }
-                    toast=|| view! {
-                        <PlayerToast state=Some(PlayerToastState::new(1, PlayerToastStatus::Success, "Updated").with_detail("Saved")) />
+                    notification=|| view! {
+                        <PlayerNotification state=Some(PlayerNotificationState::new(1, PlayerNotificationStatus::Success, "Updated").with_detail("Saved")) />
                     }
                     modal=|| view! {
                         <PlayerInfoModal open=true title="Stream info">
@@ -175,7 +175,14 @@ fn media_player_components_render_on_the_server() {
         "data-controls-visible=\"\"",
         "ak-player-subtitles",
         "Subtitle line",
-        "+10s",
+        "data-kind=\"right\"",
+        "aria-label=\"Fast forward\"",
+        "data-frameless-dock=\"\"",
+        "data-auto-hide-ms=\"5000\"",
+        "data-auto-dismiss-ms=\"1000\"",
+        "ak-player-notification-countdown",
+        "aria-label=\"Increase playback speed\"",
+        "aria-label=\"Decrease playback speed\"",
         "Skip intro",
         "data-buffering=\"\"",
         "data-marked=\"\"",
@@ -218,4 +225,6 @@ fn media_player_components_render_on_the_server() {
     assert!(multi_block.contains("data-ak-quality-section"));
     assert!(multi_block.contains("1080p"));
     assert!(multi_block.contains("720p"));
+    assert!(multi_block.contains("data-no-persistent-highlight"));
+    assert!(multi_block.contains("aria-pressed=\"true\""));
 }

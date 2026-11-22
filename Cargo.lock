@@ -29,6 +29,7 @@ dependencies = [
  "aikyatchi",
  "console_error_panic_hook",
  "leptos",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 

@@ -25,4 +25,4 @@ cargo build --locked --target wasm32-unknown-unknown -p aikyatchi-demo "${flags[
 mkdir -p demo/dist
 "${WASM_BINDGEN:-wasm-bindgen}" --target web --no-typescript --out-dir demo/dist \
   "$target_dir/wasm32-unknown-unknown/$profile/aikyatchi-demo.wasm"
-cp demo/index.html demo/boot.js demo/demo.css assets/aikyatchi.css assets/aikyatchi.js demo/dist/
+cp demo/index.html demo/boot.js demo/demo.css demo/player-sample.webm assets/aikyatchi.css assets/aikyatchi.js demo/dist/
