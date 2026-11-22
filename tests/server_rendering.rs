@@ -79,3 +79,154 @@ fn picker_slider_and_markdown_render_on_the_server() {
     assert!(html.contains("data-alert=\"caution\""));
     assert!(!html.contains("data-ak-log="));
 }
+
+#[test]
+fn media_player_components_render_on_the_server() {
+    let owner = Owner::new();
+    let html = owner.with(|| {
+        let segments = vec![
+            TimelineSegment::new("intro", "Opening", 0.0, 30.0).with_marked(true),
+            TimelineSegment::new("main", "Chapter 1", 30.0, 120.0),
+        ];
+        let buffered = vec![BufferedRange::new(0.0, 65.0)];
+        let single_quality = vec![PlayerQualityOption::new("1080p", "1080p")];
+        let multi_quality = vec![
+            PlayerQualityOption::new("1080p", "1080p").with_detail("60fps"),
+            PlayerQualityOption::new("720p", "720p"),
+        ];
+        let custom_controls = vec![
+            PlayerCustomControl::new("play", "Play", PlayerBarZone::LeftBar),
+            PlayerCustomControl::new("volume", "Volume", PlayerBarZone::LeftBar),
+            PlayerCustomControl::new("captions", "Captions", PlayerBarZone::RightBar),
+            PlayerCustomControl::new("fullscreen", "Fullscreen", PlayerBarZone::RightBar),
+            PlayerCustomControl::new("speed", "Speed", PlayerBarZone::SettingsPopover),
+            PlayerCustomControl::new("pip", "Picture in picture", PlayerBarZone::Hidden),
+        ];
+        let layout = PlayerBarLayout::from_controls(&custom_controls);
+        let items: Vec<_> = custom_controls
+            .iter()
+            .map(PlayerCustomControl::to_bar_item)
+            .collect();
+        let cues = vec![
+            PlayerCueItem::new("c1", 10.0, "Opening line").with_secondary_text("Intro"),
+        ];
+        view! {
+            <ThemeScope theme=ThemeId::CatppuccinLatte>
+                <PlayerLayout sidebar_open=true sidebar=move || view! {
+                    <PlayerCueSidebar title="Transcript" open=true cues=cues.clone()
+                        active_key=Some("c1".to_owned()) />
+                }>
+                <MediaPlayer controls_visible=true auto_hide_ms=5000
+                    subtitles=|| view! { <span>"Subtitle line"</span> }
+                    feedback=|| view! {
+                        <PlayerFeedback state=Some(PlayerFeedbackState::new(1, PlayerFeedbackEvent::Seek(10.0))) />
+                    }
+                    action_pill=|| view! {
+                        <PlayerActionPill label="Skip intro" shortcut="S" visible=true />
+                    }
+                    notification=|| view! {
+                        <PlayerNotification state=Some(PlayerNotificationState::new(1, PlayerNotificationStatus::Success, "Updated").with_detail("Saved")) />
+                    }
+                    modal=|| view! {
+                        <PlayerInfoModal open=true title="Stream info">
+                            <p>"AV1 · 1080p"</p>
+                        </PlayerInfoModal>
+                    }
+                    controls=move || {
+                        let single_q = single_quality.clone();
+                        let multi_q = multi_quality.clone();
+                        view! {
+                            <PlayerTimeline current_time=42.0 duration=120.0
+                                segments=segments.clone() buffered=buffered.clone() buffering=true />
+                            <PlayerControlBar
+                                left=|| view! {
+                                    <PlayerControlGroup>
+                                        <PlayerControlButton label="Play" shortcut="Space" />
+                                        <PlayerActionButton label="Capture" state=PlayerActionState::Success />
+                                        <PlayerVolumeControl volume=0.75 muted=false />
+                                    </PlayerControlGroup>
+                                    <PlayerControlSeparator />
+                                    <PlayerTimeDisplay current_time=42.0 duration=120.0 />
+                                }
+                                right=move || view! {
+                                    <PlayerSettingsPopover open=true qualities=single_q.clone() class="single-q" />
+                                    <PlayerSettingsPopover open=true qualities=multi_q.clone()
+                                        quality="1080p".to_owned()
+                                        toggles=vec![PlayerSettingToggle::new("loop", "Loop playback", true)]
+                                        actions=vec![PlayerSettingAction::new("stats", "Playback info").with_shortcut("I")]
+                                        class="multi-q" />
+                                } />
+                        }
+                    }>
+                    <div class="media-canvas">"Video frame"</div>
+                </MediaPlayer>
+                </PlayerLayout>
+                <PlayerBarCustomizer items=items layout=layout.clone() default_layout=layout />
+            </ThemeScope>
+        }
+        .to_html()
+    });
+
+    for expected in [
+        "data-ak-player=\"\"",
+        "data-pill-align=\"start\"",
+        "data-ak-player-bar=\"\"",
+        "data-ak-overflow-host=\"\"",
+        "data-controls-visible=\"\"",
+        "ak-player-subtitles",
+        "Subtitle line",
+        "data-kind=\"right\"",
+        "aria-label=\"Fast forward 10 seconds\"",
+        "data-frameless-dock=\"\"",
+        "data-auto-hide-ms=\"5000\"",
+        "data-auto-dismiss-ms=\"1000\"",
+        "ak-player-notification-countdown",
+        "aria-label=\"Increase playback speed\"",
+        "min=\"0.05\"",
+        "max=\"10\"",
+        "aria-label=\"Decrease playback speed\"",
+        "Skip intro",
+        "data-buffering=\"\"",
+        "data-marked=\"\"",
+        "ak-player-segment-buffer",
+        "ak-player-volume-slider",
+        "0:42",
+        "2:00",
+        "Loop playback",
+        "Playback info",
+        "data-ak-player-customizer=\"\"",
+        "data-ak-player-modal=\"\"",
+        "data-ak-player-toast=\"\"",
+        "data-ak-player-sidebar=\"\"",
+        "Opening line",
+        "ak-player-action-btn",
+        "Updated",
+        "Stream info",
+        "Reset to defaults",
+    ] {
+        assert!(
+            html.contains(expected),
+            "missing player markup {expected:?}"
+        );
+    }
+
+    // Quality section must only appear when 2+ quality options are provided.
+    let single_block = html
+        .split("class=\"ak-player-settings single-q\"")
+        .nth(1)
+        .unwrap()
+        .split("class=\"ak-player-settings multi-q\"")
+        .next()
+        .unwrap();
+    assert!(!single_block.contains("data-ak-quality-section"));
+
+    let multi_block = html
+        .split("class=\"ak-player-settings multi-q\"")
+        .nth(1)
+        .unwrap();
+    assert!(multi_block.contains("data-ak-quality-section"));
+    assert!(multi_block.contains("1080p"));
+    assert!(multi_block.contains("720p"));
+    assert!(multi_block.contains("data-no-persistent-highlight"));
+    assert!(multi_block.contains("aria-pressed=\"true\""));
+}

@@ -13,6 +13,7 @@ Aikyatchi provides shared UI for Leptos 0.8 apps. Shinchoku renders on the serve
 | Show rows with consistent columns | `Table` with native header and body cells |
 | Show recent events or sync history | `LogView` with `LogEntry` rows |
 | Show a metric or a changing number | `Counter` with `CounterOptions` |
+| Build a theme-aware media player | `MediaPlayer`, `PlayerTimeline`, `PlayerControlBar`, `PlayerVolumeControl`, `PlayerSettingsPopover`, `PlayerFeedback`, `PlayerActionPill`, `PlayerBarCustomizer` |
 | Build primary navigation or report navigation | `NavList` or `UnderlineNav` with real links |
 | Trigger an action or go to another page | `Button` or `Link` |
 | Structure a report or form | `Section`, `Divider`, `Field`, `Checkbox`, `.ak-stack`, `.ak-cluster`, `.ak-grid` |
@@ -29,6 +30,7 @@ Read [the component reference](docs/components.md) for inputs and defaults, [the
 - `assets/aikyatchi.css` holds the palettes, component styles, and motion preferences. Put reusable styles here and keep demo styles in `demo/demo.css`.
 - `assets/aikyatchi.js` enhances existing markup and manages browser-side lifecycles. The Rust markup and the matching data attributes must evolve together.
 - `src/progress.rs` owns the accessible progress and spinner markup and timing configuration.
+- `src/player/` owns the media player container, segmented timeline scrubber, control bar, collapsible volume, settings popover, feedback overlay, floating action pill, and visual drag-and-drop bar customizer.
 - `src/markdown.rs` parses and escapes Markdown before rendering. `src/picker.rs` and `src/slider.rs` use native form controls.
 - `demo/src/examples.rs` contains runnable examples. `demo/src/main.rs` mounts the shell and wires route and theme state.
 

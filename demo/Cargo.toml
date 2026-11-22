@@ -8,4 +8,6 @@ publish = false
 aikyatchi = { path = "..", features = ["csr"] }
 leptos = { version = "0.8.23", default-features = false }
 console_error_panic_hook = "0.1"
-web-sys = { version = "0.3", features = ["Location", "Storage"] }
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Blob", "DomException", "Location", "Response", "Storage", "Url"] }

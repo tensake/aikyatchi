@@ -28,7 +28,9 @@ version = "0.1.0"
 dependencies = [
  "aikyatchi",
  "console_error_panic_hook",
+ "js-sys",
  "leptos",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 
