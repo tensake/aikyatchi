@@ -755,13 +755,32 @@ pub fn Player() -> impl IntoView {
         }
     };
     Effect::new(move |_| {
-        let (level, silent, rate, looping) =
-            (volume.get(), muted.get(), speed.get(), loop_playback.get());
+        let (level, silent, looping) = (volume.get(), muted.get(), loop_playback.get());
         if let Some(video) = video.get() {
             video.set_volume(level);
             video.set_muted(silent);
-            video.set_playback_rate(rate);
             video.set_loop(looping);
+        }
+    });
+
+    Effect::new(move |_| {
+        let rate = speed.get();
+        if let Some(video) = video.get() {
+            let set_rate = |rate: f64| {
+                js_sys::Reflect::set(video.as_ref(), &"playbackRate".into(), &rate.into())
+                    .unwrap_or(false)
+            };
+            if !set_rate(rate) {
+                for fallback in [rate.clamp(0.0625, 16.0), rate.clamp(0.25, 4.0)] {
+                    if set_rate(fallback) {
+                        break;
+                    }
+                }
+                last_action.set(format!(
+                    "Requested {rate}× · browser playback at {}×",
+                    video.playback_rate()
+                ));
+            }
         }
     });
 
@@ -785,6 +804,16 @@ pub fn Player() -> impl IntoView {
             feedback.set(Some(PlayerFeedbackState::new(id, event)));
         }
         last_action.set(note);
+    };
+
+    let seek_relative = move |delta: f64| {
+        let previous = current_time.get_untracked();
+        let next = (previous + delta).clamp(0.0, duration);
+        seek(next);
+        push_feedback(
+            PlayerFeedbackEvent::Seek(next - previous),
+            format!("Seeked to {}", format_player_time(next)),
+        );
     };
 
     let segments = vec![
@@ -841,6 +870,7 @@ pub fn Player() -> impl IntoView {
             .with_shortcut("P")
             .with_kind(PlayerControlKind::Toggle),
         PlayerCustomControl::new("fullscreen", "Fullscreen", PlayerBarZone::RightBar)
+            .with_priority(PlayerControlPriority::Primary)
             .with_icon(|| player_icon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"))
             .with_shortcut("F")
             .with_kind(PlayerControlKind::Toggle),
@@ -1018,7 +1048,7 @@ pub fn Player() -> impl IntoView {
         );
     };
 
-    let key_listener = window_event_listener(leptos::ev::keydown, move |event| {
+    let handle_key = move |event: leptos::ev::KeyboardEvent| {
         if event.ctrl_key() || event.meta_key() || event.alt_key() {
             return;
         }
@@ -1048,20 +1078,10 @@ pub fn Player() -> impl IntoView {
                 toggle_playback();
             }
             "j" | "J" => {
-                let next = (current_time.get_untracked() - 10.0).clamp(0.0, duration);
-                seek(next);
-                push_feedback(
-                    PlayerFeedbackEvent::Seek(-10.0),
-                    format!("Seeked to {} (J)", format_player_time(next)),
-                );
+                seek_relative(-10.0);
             }
             "l" | "L" => {
-                let next = (current_time.get_untracked() + 10.0).clamp(0.0, duration);
-                seek(next);
-                push_feedback(
-                    PlayerFeedbackEvent::Seek(10.0),
-                    format!("Seeked to {} (L)", format_player_time(next)),
-                );
+                seek_relative(10.0);
             }
             "m" | "M" => {
                 let next = !muted.get_untracked();
@@ -1108,7 +1128,8 @@ pub fn Player() -> impl IntoView {
             }
             _ => {}
         }
-    });
+    };
+    let key_listener = window_event_listener(leptos::ev::keydown, handle_key);
     on_cleanup(move || key_listener.remove());
     let qualities = Signal::derive(move || {
         let in_settings = bar_layout.read().settings.iter().any(|id| id == "quality");
@@ -1214,12 +1235,7 @@ pub fn Player() -> impl IntoView {
                     shortcut="J"
                     icon=|| player_icon("M11 6 5 12l6 6M19 6l-6 6 6 6")
                     on_press=Callback::new(move |_| {
-                        let next = (current_time.get_untracked() - 10.0).clamp(0.0, duration);
-                        seek(next);
-                        push_feedback(
-                            PlayerFeedbackEvent::Seek(-10.0),
-                            format!("Seeked to {}", format_player_time(next)),
-                        );
+                        seek_relative(-10.0);
                     }) />
             }
             .into_any(),
@@ -1230,12 +1246,7 @@ pub fn Player() -> impl IntoView {
                     shortcut="L"
                     icon=|| player_icon("M13 6l6 6-6 6M5 6l6 6-6 6")
                     on_press=Callback::new(move |_| {
-                        let next = (current_time.get_untracked() + 10.0).clamp(0.0, duration);
-                        seek(next);
-                        push_feedback(
-                            PlayerFeedbackEvent::Seek(10.0),
-                            format!("Seeked to {}", format_player_time(next)),
-                        );
+                        seek_relative(10.0);
                     }) />
             }
             .into_any(),
@@ -1332,6 +1343,7 @@ pub fn Player() -> impl IntoView {
                 <PlayerControlButton
                     label="Fullscreen"
                     shortcut="F"
+                    priority=PlayerControlPriority::Primary
                     active=fullscreen
                     icon=|| player_icon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")
                     on_press=Callback::new(move |_| fullscreen.update(|fs| *fs = !*fs)) />
@@ -1451,21 +1463,11 @@ pub fn Player() -> impl IntoView {
                             })>"Play / Pause"</Button>
                         <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
                             on_press=Callback::new(move |_| {
-                                let next = (current_time.get_untracked() - 10.0).clamp(0.0, duration);
-                                seek(next);
-                                push_feedback(
-                                    PlayerFeedbackEvent::Seek(-10.0),
-                                    format!("Seeked backward to {}", format_player_time(next)),
-                                );
+                                seek_relative(-10.0);
                             })>"Seek −10s"</Button>
                         <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
                             on_press=Callback::new(move |_| {
-                                let next = (current_time.get_untracked() + 10.0).clamp(0.0, duration);
-                                seek(next);
-                                push_feedback(
-                                    PlayerFeedbackEvent::Seek(10.0),
-                                    format!("Seeked forward to {}", format_player_time(next)),
-                                );
+                                seek_relative(10.0);
                             })>"Seek +10s"</Button>
                         <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
                             on_press=Callback::new(move |_| {
@@ -1535,6 +1537,14 @@ pub fn Player() -> impl IntoView {
                         } else {
                             "Returned from Picture-in-Picture".into()
                         });
+                    })
+                    on_key_down=Callback::new(move |event: leptos::ev::KeyboardEvent| {
+                        let in_pip = event.target().and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+                            .and_then(|node| node.owner_document())
+                            .is_some_and(|owner| owner != document());
+                        if in_pip {
+                            handle_key(event);
+                        }
                     })
                     seek_step=5.0
                     hold_speed=2.0
@@ -1637,7 +1647,8 @@ pub fn Player() -> impl IntoView {
                             right=move || view! {
                                 {move || {
                                     let ids = bar_layout.read().right.clone();
-                                    ids.into_iter().map(|id| render_bar_item(&id)).collect_view()
+                                    ids.iter().filter(|id| id.as_str() != "fullscreen")
+                                        .map(|id| render_bar_item(id)).collect_view()
                                 }}
                                 <PlayerControlSeparator />
                                 <PlayerControlButton
@@ -1653,10 +1664,6 @@ pub fn Player() -> impl IntoView {
                                     on_close=Callback::new(move |_| settings_open.set(false))
                                     speed=speed
                                     on_speed_change=Callback::new(move |rate| {
-                                        if !(0.25..=4.0).contains(&rate) {
-                                            last_action.set("Use a playback speed between 0.25× and 4×".into());
-                                            return;
-                                        }
                                         speed.set(rate);
                                         push_feedback(
                                             PlayerFeedbackEvent::Speed(rate),
@@ -1704,6 +1711,8 @@ pub fn Player() -> impl IntoView {
                                         }
                                         settings_open.set(false);
                                     }) />
+                                {move || bar_layout.read().right.iter().any(|id| id == "fullscreen")
+                                    .then(|| render_bar_item("fullscreen"))}
                             } />
                     }>
                     <video node_ref=video src=move || sample_src.get() preload="auto" playsinline

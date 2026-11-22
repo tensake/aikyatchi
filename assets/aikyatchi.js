@@ -726,8 +726,9 @@ function enhanceSpinner(root) {
 
 function playerBounds(element, margin = 8) {
   const player = element.closest?.("[data-ak-player]");
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  const view = element.ownerDocument.defaultView ?? window;
+  const vw = view.innerWidth;
+  const vh = view.innerHeight;
   if (!player) {
     return { left: margin, right: vw - margin, top: margin, bottom: vh - margin };
   }
@@ -738,6 +739,47 @@ function playerBounds(element, margin = 8) {
     top: Math.max(rect.top + margin, margin),
     bottom: Math.min(rect.bottom - margin, vh - margin),
   };
+}
+
+// Global listeners follow the same DOM nodes when the player moves between windows.
+function bindPlayerDocument(root, bind) {
+  const player = root.closest("[data-ak-player]");
+  const change = new AbortController();
+  let bound;
+  const rebind = () => {
+    bound?.abort();
+    bound = new AbortController();
+    bind(root.ownerDocument, { signal: bound.signal });
+  };
+  player?.addEventListener("ak-player-document-change", rebind, { signal: change.signal });
+  rebind();
+  return () => {
+    bound?.abort();
+    change.abort();
+  };
+}
+
+function applyPipStyles(source, target, scope) {
+  const base = target.createElement("base");
+  base.href = source.baseURI;
+  target.head.append(base);
+
+  for (const node of source.querySelectorAll('link[rel="stylesheet"], style')) {
+    const copy = node.cloneNode(true);
+    if (node.href) copy.href = node.href;
+    target.head.append(copy);
+  }
+  for (const sheet of source.adoptedStyleSheets ?? []) {
+    const style = target.createElement("style");
+    style.textContent = Array.from(sheet.cssRules, (rule) => rule.cssText).join("\n");
+    target.head.append(style);
+  }
+
+  target.documentElement.lang = source.documentElement.lang;
+  target.documentElement.dir = scope?.closest("[dir]")?.dir || source.documentElement.dir;
+  target.body.classList.add("ak-ui", "ak-player-pip-window");
+  const theme = scope?.closest("[data-ak-theme]")?.dataset.akTheme;
+  if (theme) target.body.dataset.akTheme = theme;
 }
 
 function enhancePlayer(root) {
@@ -873,122 +915,145 @@ function enhancePlayer(root) {
   }, events);
 
   const fsSync = root.querySelector("[data-ak-player-fs-sync]");
+  const notifyFullscreen = (active) => {
+    if (!fsSync) return;
+    fsSync.checked = active;
+    fsSync.dispatchEvent(new Event("change", { bubbles: true }));
+  };
   const syncFullscreenToBrowser = () => {
+    const doc = root.ownerDocument;
     const want = root.hasAttribute("data-fullscreen");
-    const isFs = document.fullscreenElement === root;
-    if (want && !isFs && root.requestFullscreen) {
-      root.requestFullscreen().catch(() => {});
-    } else if (!want && isFs && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
+    const isFs = doc.fullscreenElement === root;
+    if (want && root.hasAttribute("data-pip-document")) {
+      notifyFullscreen(false);
+    } else if (want && !isFs && root.requestFullscreen) {
+      root.requestFullscreen().catch(() => notifyFullscreen(false));
+    } else if (!want && isFs && doc.exitFullscreen) {
+      doc.exitFullscreen().catch(() => {});
     }
     requestAnimationFrame(syncOffset);
   };
   const fsObserver = new MutationObserver(syncFullscreenToBrowser);
   fsObserver.observe(root, { attributes: true, attributeFilter: ["data-fullscreen"] });
-
-  document.addEventListener("fullscreenchange", () => {
-    const isFs = document.fullscreenElement === root;
-    if (fsSync && !isFs && root.hasAttribute("data-fullscreen")) {
-      fsSync.checked = false;
-      fsSync.dispatchEvent(new Event("change", { bubbles: true }));
-    }
-    syncOffset();
-  }, events);
-
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !root.hasAttribute("data-fullscreen")) return;
-    if (root.querySelector("[data-ak-player-modal][data-open], [data-ak-player-settings][data-open]")) return;
-    if (document.fullscreenElement === root) return;
-    if (fsSync) {
-      fsSync.checked = false;
-      fsSync.dispatchEvent(new Event("change", { bubbles: true }));
-    }
-  }, events);
+  const unbindFullscreen = bindPlayerDocument(root, (doc, documentEvents) => {
+    doc.addEventListener("fullscreenchange", () => {
+      if (doc.fullscreenElement !== root && root.hasAttribute("data-fullscreen")) notifyFullscreen(false);
+      syncOffset();
+    }, documentEvents);
+    doc.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !root.hasAttribute("data-fullscreen")) return;
+      if (root.querySelector("[data-ak-player-modal][data-open], [data-ak-player-settings][data-open]")) return;
+      if (doc.fullscreenElement !== root) notifyFullscreen(false);
+    }, documentEvents);
+  });
 
   const media = root.querySelector("[data-ak-player-media]");
   const video = media?.querySelector("video");
   const pipSync = root.querySelector("[data-ak-player-pip-sync]");
+  const opener = root.ownerDocument;
   let pipPending = false;
+  let pipWindow;
   let pipPlaceholder;
+  let pipTree;
+  let placeholderObserver;
 
-  const notifyPip = (active) => {
-    if (pipSync && root.hasAttribute("data-pip") !== active) {
-      pipSync.checked = active;
+  const notifyPipClosed = () => {
+    if (pipSync && root.hasAttribute("data-pip")) {
+      pipSync.checked = false;
       pipSync.dispatchEvent(new Event("change", { bubbles: true }));
     }
   };
 
-  const nativePip = () => Boolean(video && (
-    document.pictureInPictureElement === video || video.webkitPresentationMode === "picture-in-picture"
-  ));
-  const closeNativePip = async () => {
-    if (video && document.pictureInPictureElement === video) await document.exitPictureInPicture();
-    else if (video?.webkitPresentationMode === "picture-in-picture") video.webkitSetPresentationMode("inline");
+  const closePip = ({ restore = true, notify = false } = {}) => {
+    const win = pipWindow;
+    const placeholder = pipPlaceholder;
+    pipWindow = pipPlaceholder = undefined;
+    placeholderObserver?.disconnect();
+    placeholderObserver = undefined;
+    root.removeAttribute("data-pip-document");
+    root.removeAttribute("data-pip-fallback");
+    if (win) {
+      if (restore && placeholder?.isConnected && root.isConnected) {
+        placeholder.replaceWith(root);
+        root.dispatchEvent(new Event("ak-player-document-change"));
+        syncOffset();
+      } else {
+        root.remove();
+      }
+      pipTree?.disconnect();
+      pipTree = undefined;
+      if (!root.isConnected) visit(root, unmount);
+      if (!win.closed) win.close();
+    }
+    placeholder?.remove();
+    if (notify && root.isConnected) notifyPipClosed();
   };
 
-  const restoreFloatingPlayer = () => {
-    root.removeAttribute("data-pip-fallback");
-    pipPlaceholder?.remove();
-    pipPlaceholder = undefined;
+  const makePlaceholder = () => {
+    pipPlaceholder = opener.createElement("div");
+    pipPlaceholder.className = "ak-player-pip-placeholder";
+    pipPlaceholder.setAttribute("data-ak-owned", "");
+    pipPlaceholder.style.blockSize = `${root.offsetHeight}px`;
+    const restore = opener.createElement("button");
+    restore.type = "button";
+    restore.className = "ak-button";
+    restore.textContent = "Return to player";
+    restore.addEventListener("click", () => closePip({ notify: true }), events);
+    pipPlaceholder.append(restore);
+    root.before(pipPlaceholder);
   };
 
   const syncPipToBrowser = async () => {
     if (pipPending) return;
     if (!root.hasAttribute("data-pip")) {
-      restoreFloatingPlayer();
-      try { await closeNativePip(); } catch { notifyPip(nativePip()); }
+      closePip();
       return;
     }
-    if (nativePip() || pipPlaceholder) return;
+    if (pipPlaceholder) return;
 
-    // Keep the video and its controls in their owner document so delegated events still work.
-    pipPending = true;
-    try {
-      if (video?.requestPictureInPicture && document.pictureInPictureEnabled && video.readyState) {
-        await video.requestPictureInPicture();
-      } else if (video?.webkitSupportsPresentationMode?.("picture-in-picture")) {
-        video.webkitSetPresentationMode("picture-in-picture");
+    let win;
+    const api = opener.defaultView?.documentPictureInPicture;
+    if (api?.requestWindow) {
+      pipPending = true;
+      try {
+        const { width, height } = root.getBoundingClientRect();
+        const pipWidth = Math.min(width, 520);
+        win = await api.requestWindow({ width: Math.round(pipWidth), height: Math.round(height * pipWidth / width) });
+      } catch {
+        // Document PiP may be unavailable in embeds or blocked by the browser.
+      } finally {
+        pipPending = false;
       }
-    } catch {
-      // Browser or embed restrictions can reject native PiP.
-    } finally {
-      pipPending = false;
     }
     if (!root.isConnected || !root.hasAttribute("data-pip")) {
-      try { await closeNativePip(); } catch {}
+      win?.close();
       return;
     }
-    if (!nativePip()) {
-      pipPlaceholder = document.createElement("div");
-      pipPlaceholder.className = "ak-player-pip-placeholder";
-      pipPlaceholder.setAttribute("data-ak-owned", "");
-      pipPlaceholder.style.blockSize = `${root.offsetHeight}px`;
-      const restore = document.createElement("button");
-      restore.type = "button";
-      restore.className = "ak-button";
-      restore.textContent = "Return to player";
-      restore.addEventListener("click", () => {
-        restoreFloatingPlayer();
-        notifyPip(false);
-      }, events);
-      pipPlaceholder.append(restore);
-      root.before(pipPlaceholder);
+
+    makePlaceholder();
+    if (win && !win.closed) {
+      pipWindow = win;
+      const doc = win.document;
+      applyPipStyles(opener, doc, root.closest(".ak-ui"));
+      pipTree = observeEnhancements(doc);
+      placeholderObserver = new MutationObserver(() => {
+        if (!pipPlaceholder?.isConnected) closePip({ restore: false });
+      });
+      placeholderObserver.observe(opener.documentElement, { childList: true, subtree: true });
+      win.addEventListener("pagehide", () => {
+        if (pipWindow === win) closePip({ notify: true });
+      }, { once: true });
+      if (root.hasAttribute("data-fullscreen")) notifyFullscreen(false);
+      root.setAttribute("data-pip-document", "");
+      doc.body.append(root);
+      root.dispatchEvent(new Event("ak-player-document-change"));
+    } else {
       root.setAttribute("data-pip-fallback", "");
     }
+    hideSharedTip();
     syncOffset();
   };
 
-  const syncNativePip = () => {
-    if (nativePip()) {
-      restoreFloatingPlayer();
-      if (!pipPending) notifyPip(true);
-    } else if (!pipPending && !pipPlaceholder) {
-      notifyPip(false);
-    }
-  };
-  for (const event of ["enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged"]) {
-    video?.addEventListener(event, syncNativePip, events);
-  }
   const pipObserver = new MutationObserver(syncPipToBrowser);
   pipObserver.observe(root, { attributes: true, attributeFilter: ["data-pip"] });
   if (root.hasAttribute("data-pip")) syncPipToBrowser();
@@ -1031,7 +1096,8 @@ function enhancePlayer(root) {
   let seekResetTimer = 0;
   let holding = false;
   let downPos = null;
-  let lastTap = { side: null, time: 0, seeking: false };
+  let lastTap = { side: null, time: 0, amount: 0 };
+  let unbindGestures;
 
   const emitGesture = (payload) => {
     if (!gestureInput) return;
@@ -1039,16 +1105,18 @@ function enhancePlayer(root) {
     gestureInput.dispatchEvent(new Event("input", { bubbles: true }));
   };
 
-  const showSeekPulse = (side) => {
+  const showSeekPulse = (side, amount) => {
     const pulse = side === "left" ? leftPulse : rightPulse;
     const other = side === "left" ? rightPulse : leftPulse;
     other?.removeAttribute("data-active");
     if (!pulse) return;
+    const seconds = Math.round(amount * 100) / 100;
+    pulse.querySelector("[data-ak-seek-label]").textContent = `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
     pulse.setAttribute("data-active", "");
     clearTimeout(seekResetTimer);
     seekResetTimer = setTimeout(() => {
       pulse.removeAttribute("data-active");
-      lastTap = { side: null, time: 0, seeking: false };
+      lastTap = { side: null, time: 0, amount: 0 };
     }, 650);
   };
 
@@ -1095,17 +1163,21 @@ function enhancePlayer(root) {
       const step = Number(root.dataset.seekStep) || 5;
 
       if (region === "left" || region === "right") {
-        const maxGap = lastTap.seeking ? 650 : 450;
+        const maxGap = lastTap.amount ? 650 : 450;
         const withinWindow = lastTap.side === region && (now - lastTap.time) < maxGap;
         if (withinWindow) {
           clearTimeout(clickTimer);
           const delta = region === "right" ? step : -step;
-          lastTap = { side: region, time: now, seeking: true };
-          showSeekPulse(region);
+          const actual = video && Number.isFinite(video.duration)
+            ? clamp(video.currentTime + delta, 0, video.duration) - video.currentTime
+            : delta;
+          const amount = lastTap.amount + Math.abs(actual);
+          lastTap = { side: region, time: now, amount };
+          if (amount >= 0.005) showSeekPulse(region, amount);
           emitGesture(`seek|${delta}`);
           return;
         }
-        lastTap = { side: region, time: now, seeking: false };
+        lastTap = { side: region, time: now, amount: 0 };
         clearTimeout(clickTimer);
         clickTimer = setTimeout(() => {
           emitGesture("click");
@@ -1114,14 +1186,14 @@ function enhancePlayer(root) {
         const isDoubleCenter = lastTap.side === "center" && (now - lastTap.time) < 300;
         if (isDoubleCenter) {
           clearTimeout(clickTimer);
-          lastTap = { side: null, time: 0, seeking: false };
+          lastTap = { side: null, time: 0, amount: 0 };
           if (fsSync) {
             fsSync.checked = !root.hasAttribute("data-fullscreen");
             fsSync.dispatchEvent(new Event("change", { bubbles: true }));
           }
           return;
         }
-        lastTap = { side: "center", time: now, seeking: false };
+        lastTap = { side: "center", time: now, amount: 0 };
         clearTimeout(clickTimer);
         clickTimer = setTimeout(() => {
           emitGesture("click");
@@ -1129,8 +1201,10 @@ function enhancePlayer(root) {
       }
     };
 
-    window.addEventListener("pointerup", (event) => endSurfacePointer(event, false), events);
-    window.addEventListener("pointercancel", (event) => endSurfacePointer(event, true), events);
+    unbindGestures = bindPlayerDocument(root, (doc, documentEvents) => {
+      doc.defaultView?.addEventListener("pointerup", (event) => endSurfacePointer(event, false), documentEvents);
+      doc.defaultView?.addEventListener("pointercancel", (event) => endSurfacePointer(event, true), documentEvents);
+    });
   }
 
   return () => {
@@ -1141,8 +1215,9 @@ function enhancePlayer(root) {
     hideSharedTip();
     sharedTip.remove();
     root.removeAttribute("data-ak-shared-tip");
-    restoreFloatingPlayer();
-    closeNativePip().catch(() => {});
+    closePip({ restore: false });
+    unbindFullscreen();
+    unbindGestures?.();
     root.removeAttribute("data-controls-idle");
     controller.abort();
     resize?.disconnect();
@@ -1321,8 +1396,10 @@ function enhancePlayerVolume(root) {
   const events = { signal: controller.signal };
   slider.addEventListener("pointerdown", () => root.setAttribute("data-dragging", ""), events);
   const stop = () => root.removeAttribute("data-dragging");
-  window.addEventListener("pointerup", stop, events);
-  window.addEventListener("pointercancel", stop, events);
+  const unbind = bindPlayerDocument(root, (doc, documentEvents) => {
+    doc.defaultView?.addEventListener("pointerup", stop, documentEvents);
+    doc.defaultView?.addEventListener("pointercancel", stop, documentEvents);
+  });
   root.addEventListener("wheel", (event) => {
     if (slider.disabled) return;
     event.preventDefault();
@@ -1334,6 +1411,7 @@ function enhancePlayerVolume(root) {
   }, { signal: controller.signal, passive: false });
   return () => {
     controller.abort();
+    unbind();
     root.removeAttribute("data-dragging");
   };
 }
@@ -1487,8 +1565,6 @@ function enhancePlayerBar(root) {
 function enhancePlayerSettings(root) {
   const closeBtn = root.querySelector("[data-ak-player-settings-close]");
   if (!closeBtn) return;
-  const controller = new AbortController();
-  const events = { signal: controller.signal };
 
   const place = () => {
     if (!root.hasAttribute("data-open")) return;
@@ -1511,19 +1587,21 @@ function enhancePlayerSettings(root) {
     closeBtn.click();
     if (restoreFocus) root.closest("[data-ak-player-bar]")?.querySelector("[data-ak-player-settings-trigger]")?.focus();
   };
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && root.hasAttribute("data-open")) {
-      event.preventDefault();
-      close(true);
-    }
-  }, events);
-  document.addEventListener("pointerdown", (event) => {
-    if (!root.hasAttribute("data-open")) return;
-    if (root.contains(event.target)) return;
-    if (event.target.closest?.("[data-ak-player-settings-trigger]")) return;
-    close();
-  }, events);
-  window.addEventListener("resize", place, events);
+  const unbind = bindPlayerDocument(root, (doc, events) => {
+    doc.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && root.hasAttribute("data-open")) {
+        event.preventDefault();
+        close(true);
+      }
+    }, events);
+    doc.addEventListener("pointerdown", (event) => {
+      if (!root.hasAttribute("data-open")) return;
+      if (root.contains(event.target)) return;
+      if (event.target.closest?.("[data-ak-player-settings-trigger]")) return;
+      close();
+    }, events);
+    doc.defaultView?.addEventListener("resize", place, events);
+  });
   const player = root.closest("[data-ak-player]");
   const resize = player ? new ResizeObserver(place) : null;
   if (player) resize.observe(player);
@@ -1535,7 +1613,7 @@ function enhancePlayerSettings(root) {
   if (root.hasAttribute("data-open")) requestAnimationFrame(place);
 
   return () => {
-    controller.abort();
+    unbind();
     observer.disconnect();
     resize?.disconnect();
   };
@@ -1582,16 +1660,15 @@ function enhancePlayerFeedback(root) {
 function enhancePlayerModal(root) {
   const closeBtn = root.querySelector("[data-ak-player-modal-close]");
   if (!closeBtn) return;
-  const controller = new AbortController();
-  const events = { signal: controller.signal };
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && root.hasAttribute("data-open")) {
-      event.preventDefault();
-      event.stopPropagation();
-      closeBtn.click();
-    }
-  }, events);
-  return () => controller.abort();
+  return bindPlayerDocument(root, (doc, events) => {
+    doc.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && root.hasAttribute("data-open")) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeBtn.click();
+      }
+    }, events);
+  });
 }
 
 function enhancePlayerNotification(root) {
@@ -1658,7 +1735,7 @@ function enhancePlayerNotification(root) {
           dismissNotice();
           return;
         }
-        slide = root.animate({ translate: ["0 0", "100cqi 0"], opacity: [1, 0] }, {
+        slide = root.animate({ translate: ["0 0", "calc(-100% - .65rem) 0"], opacity: [1, 0] }, {
           duration: ms || 200, easing: "ease-in", fill: "forwards",
         });
         slide.onfinish = dismissNotice;
@@ -1958,20 +2035,28 @@ function visit(node, callback) {
   node.querySelectorAll(selector).forEach(callback);
 }
 
-const tree = new MutationObserver((records) => {
-  for (const record of records) {
-    if (record.target.nodeType === Node.ELEMENT_NODE && record.target.closest("[data-ak-owned]")) continue;
-    for (const node of record.removedNodes) visit(node, (root) => {
-      if (root.isConnected) return;
-      mounted.get(root)?.();
-      mounted.delete(root);
-    });
-    for (const node of record.addedNodes) visit(node, (root) => {
-      if (root.isConnected) mount(root);
-    });
-  }
-});
-tree.observe(document.documentElement, { childList: true, subtree: true });
+function unmount(root) {
+  if (root.isConnected) return;
+  const clean = mounted.get(root);
+  mounted.delete(root);
+  clean?.();
+}
+
+function observeEnhancements(doc) {
+  const tree = new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.target.nodeType === Node.ELEMENT_NODE && record.target.closest("[data-ak-owned]")) continue;
+      for (const node of record.removedNodes) visit(node, unmount);
+      for (const node of record.addedNodes) visit(node, (root) => {
+        if (root.isConnected) mount(root);
+      });
+    }
+  });
+  tree.observe(doc.documentElement, { childList: true, subtree: true });
+  return tree;
+}
+
+observeEnhancements(document);
 document.querySelectorAll(selector).forEach(mount);
 
 // Apply a fresh server-rendered figure without discarding its browser-owned series and pointer state.

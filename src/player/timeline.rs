@@ -341,7 +341,7 @@ pub fn PlayerTimeline(
                     value=move || safe_time.get().to_string()
                     prop:value=move || safe_time.get().to_string()
                     disabled=move || disabled.get()
-                    on:input=move |event| {
+                    on:input:capture=move |event| {
                         if let Ok(value) = event_target_value(&event).parse::<f64>()
                             && value.is_finite()
                             && let Some(callback) = on_seek
@@ -350,7 +350,7 @@ pub fn PlayerTimeline(
                         }
                     } />
                 <input type="hidden" data-ak-player-hover-input=""
-                    on:input=move |event| {
+                    on:input:capture=move |event| {
                         let raw = event_target_value(&event);
                         let parsed = if raw.is_empty() {
                             None

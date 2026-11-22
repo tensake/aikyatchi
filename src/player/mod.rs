@@ -63,6 +63,9 @@ pub fn MediaPlayer(
     /// Synchronizes host state when the browser opens or closes Picture-in-Picture.
     #[prop(optional)]
     on_pip_change: Option<Callback<bool>>,
+    /// Handles keys pressed inside the player, including in a Document Picture-in-Picture window.
+    #[prop(optional)]
+    on_key_down: Option<Callback<leptos::ev::KeyboardEvent>>,
     /// Horizontal placement of the floating action pill above the dock. Defaults to bottom-left (`Start`).
     #[prop(optional)]
     pill_align: PlayerPillAlign,
@@ -139,12 +142,17 @@ pub fn MediaPlayer(
             data-controls-visible=move || controls_visible.get().then_some("")
             data-frameless-dock=move || frameless_dock.get().then_some("")
             data-fullscreen=move || fullscreen.get().then_some("")
-            data-pip=move || pip.get().then_some("")>
+            data-pip=move || pip.get().then_some("")
+            on:keydown:capture=move |event| {
+                if let Some(callback) = on_key_down {
+                    callback.run(event);
+                }
+            }>
             <input type="checkbox" class="ak-visually-hidden" tabindex="-1" aria-hidden="true"
                 data-ak-player-fs-sync=""
                 checked=move || fullscreen.get()
                 prop:checked=move || fullscreen.get()
-                on:change=move |event| {
+                on:change:capture=move |event| {
                     if let Some(callback) = on_fullscreen_change {
                         callback.run(event_target_checked(&event));
                     }
@@ -153,13 +161,13 @@ pub fn MediaPlayer(
                 data-ak-player-pip-sync=""
                 checked=move || pip.get()
                 prop:checked=move || pip.get()
-                on:change=move |event| {
+                on:change:capture=move |event| {
                     if let Some(callback) = on_pip_change {
                         callback.run(event_target_checked(&event));
                     }
                 } />
             <input type="hidden" data-ak-player-gesture-input=""
-                on:input=move |event| {
+                on:input:capture=move |event| {
                     let raw = event_target_value(&event);
                     if raw == "click" {
                         if let Some(cb) = on_surface_click {
@@ -191,12 +199,14 @@ pub fn MediaPlayer(
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m11 6-6 6 6 6M19 6l-6 6 6 6" />
                 </svg>
+                <span class="ak-player-seek-label" data-ak-seek-label=""></span>
             </div>
             <div class="ak-player-seek-pulse" data-side="right" data-ak-seek-pulse="right" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m13 6 6 6-6 6M5 6l6 6-6 6" />
                 </svg>
+                <span class="ak-player-seek-label" data-ak-seek-label=""></span>
             </div>
             {subtitles.map(|slot| view! {
                 <div class="ak-player-subtitles">{slot.run()}</div>
@@ -288,7 +298,8 @@ pub fn PlayerFeedback(
                 item.as_ref().is_some_and(|item| matches!(item.event, PlayerFeedbackEvent::Volume(..))).then_some("")
             })>
             {move || state.with(|state| {
-                let (kind, label, path) = match state.as_ref()?.event {
+                let event = &state.as_ref()?.event;
+                let (kind, label, path) = match *event {
                     PlayerFeedbackEvent::Play => ("play", "Play", "M7 5v14l12-7z"),
                     PlayerFeedbackEvent::Pause => ("pause", "Pause", "M6 5h4v14H6zM14 5h4v14h-4z"),
                     PlayerFeedbackEvent::Seek(delta) if delta < 0.0 =>
@@ -297,12 +308,23 @@ pub fn PlayerFeedback(
                         ("right", "Fast forward", "M3 5v14l9-7zM13 5v14l9-7z"),
                     _ => return None,
                 };
+                let amount = if let PlayerFeedbackEvent::Seek(delta) = event {
+                    let seconds = (delta.abs() * 100.0).round() / 100.0;
+                    if !seconds.is_finite() || seconds == 0.0 {
+                        return None;
+                    }
+                    Some(format!("{seconds} {}", if seconds == 1.0 { "second" } else { "seconds" }))
+                } else {
+                    None
+                };
+                let accessible_label = amount.as_ref().map_or_else(|| label.to_owned(), |amount| format!("{label} {amount}"));
                 Some(view! {
                     <div class="ak-player-feedback-card" data-kind=kind data-ak-feedback-card=""
-                        role="img" aria-label=label>
+                        role="img" aria-label=accessible_label>
                         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                             <path d=path />
                         </svg>
+                        {amount.map(|amount| view! { <span class="ak-player-seek-label">{amount}</span> })}
                     </div>
                 })
             })}
@@ -330,7 +352,7 @@ pub fn PlayerActionPill(
             data-visible=move || visible.get().then_some("")
             aria-hidden=move || (!visible.get()).then_some("true")
             tabindex=move || if visible.get() { "0" } else { "-1" }
-            on:click=move |event| {
+            on:click:capture=move |event| {
                 if visible.get() && let Some(callback) = on_press {
                     callback.run(event);
                 }
@@ -370,7 +392,7 @@ pub fn PlayerInfoModal(
             data-open=move || open.get().then_some("")
             aria-hidden=move || (!open.get()).then_some("true")>
             <div class="ak-player-modal-backdrop" data-ak-player-modal-backdrop=""
-                on:click=move |_| {
+                on:click:capture=move |_| {
                     if let Some(callback) = on_close {
                         callback.run(());
                     }
@@ -385,7 +407,7 @@ pub fn PlayerInfoModal(
                         data-ak-player-modal-close=""
                         aria-label="Close"
                         tabindex=move || if open.get() { "0" } else { "-1" }
-                        on:click=move |_| {
+                        on:click:capture=move |_| {
                             if let Some(callback) = on_close {
                                 callback.run(());
                             }
@@ -537,7 +559,7 @@ pub fn PlayerNotification(
             data-auto-dismiss-ms=dismiss_ms>
             <button type="button" class="ak-visually-hidden" tabindex="-1"
                 data-ak-player-toast-dismiss=""
-                on:click=move |_| {
+                on:click:capture=move |_| {
                     if let Some(callback) = on_dismiss {
                         callback.run(());
                     }
@@ -581,7 +603,7 @@ pub fn PlayerNotification(
                                 let key = act.key.clone();
                                 view! {
                                     <button type="button" class="ak-player-toast-action"
-                                        on:click=move |_| {
+                                        on:click:capture=move |_| {
                                             if let Some(callback) = on_action {
                                                 callback.run(key.clone());
                                             }

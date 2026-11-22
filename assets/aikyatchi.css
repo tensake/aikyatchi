@@ -1613,17 +1613,32 @@
   align-items: center;
 }
 .ak-ui .ak-player-speed-row { justify-content: space-between; gap: .3rem; }
-.ak-ui .ak-player-speed-value { font-family: var(--ak-mono); }
-.ak-ui .ak-player-speed-value input {
-  appearance: textfield;
-  inline-size: 5ch;
-  padding: .22rem .1rem;
-  border: 0;
+.ak-ui .ak-player-speed-value {
+  justify-content: center;
+  min-inline-size: 6.5ch;
+  padding: .22rem .25rem;
   border-radius: .25rem;
   background: var(--ak-subtle);
+  font-family: var(--ak-mono);
+}
+.ak-ui .ak-player-speed-value input {
+  appearance: textfield;
+  inline-size: 4ch;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: inherit;
   font: inherit;
-  text-align: end;
+  text-align: center;
+}
+@supports (field-sizing: content) {
+  .ak-ui .ak-player-speed-value input {
+    field-sizing: content;
+    inline-size: auto;
+    min-inline-size: 1ch;
+    max-inline-size: 7ch;
+  }
 }
 .ak-ui .ak-player-speed-value input::-webkit-inner-spin-button { appearance: none; }
 .ak-ui .ak-player-speed-btn {
@@ -1735,6 +1750,16 @@
   translate: 0 -50%;
 }
 .ak-ui :is(.ak-player-feedback-card, .ak-player-seek-pulse) svg { inline-size: 100%; }
+.ak-ui .ak-player-seek-label {
+  position: absolute;
+  inset-block-start: calc(100% - .15rem);
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  font-size: clamp(.7rem, 3cqi, .95rem);
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
 .ak-ui .ak-player-seek-pulse { z-index: 6; }
 .ak-ui .ak-player-seek-pulse[data-active] { opacity: 1; }
 
@@ -2356,6 +2381,22 @@
   opacity: 1;
   visibility: visible;
   transform: translate3d(-50%, 0, 0) scale(1);
+}
+body.ak-player-pip-window {
+  margin: 0;
+  background: #111;
+}
+.ak-ui .ak-player[data-pip-document] {
+  inline-size: 100%;
+  block-size: 100dvh;
+  min-block-size: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+}
+.ak-ui .ak-player:is([data-pip-document], [data-pip-fallback]) .ak-player-subtitles > * {
+  pointer-events: auto;
+  user-select: text;
 }
 .ak-ui .ak-player[data-pip-fallback] {
   position: fixed;

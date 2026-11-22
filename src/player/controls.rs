@@ -102,7 +102,7 @@ pub fn PlayerControlButton(
                 data-active=move || active.and_then(|v| v.get().then_some(""))
                 data-ak-player-settings-trigger=settings_trigger.then_some("")
                 disabled=move || disabled.get()
-                on:click=move |event| {
+                on:click:capture=move |event| {
                     if let Some(callback) = on_press {
                         callback.run(event);
                     }
@@ -173,7 +173,7 @@ pub fn PlayerActionButton(
                 aria-busy=move || (state.get() == PlayerActionState::Pending).then_some("true")
                 data-state=move || state.get().name()
                 disabled=move || disabled.get() || state.get() == PlayerActionState::Pending
-                on:click=move |event| {
+                on:click:capture=move |event| {
                     if let Some(callback) = on_press {
                         callback.run(event);
                     }
@@ -254,7 +254,7 @@ pub fn PlayerTimeDisplay(
                 "Click to show remaining time"
             }
             data-remaining=move || show_remaining.get().then_some("")
-            on:click=move |_| show_remaining.update(|rem| *rem = !*rem)>
+            on:click:capture=move |_| show_remaining.update(|rem| *rem = !*rem)>
             <span class="ak-player-time-current">{primary_text}</span>
             <span class="ak-player-time-sep" aria-hidden="true">"/"</span>
             <span class="ak-player-time-total">{move || format_player_time(duration.get())}</span>
@@ -333,7 +333,7 @@ pub fn PlayerVolumeControl(
                     aria-label=move || mute_label.get()
                     aria-pressed=move || if muted.get() { "true" } else { "false" }
                     disabled=move || disabled.get()
-                    on:click=move |_| {
+                    on:click:capture=move |_| {
                         if let Some(callback) = on_mute_toggle {
                             callback.run(());
                         }
@@ -355,7 +355,7 @@ pub fn PlayerVolumeControl(
                         prop:value=move || format!("{:.2}", effective.get())
                         disabled=move || disabled.get()
                         style:--ak-volume-fill=move || format!("{:.1}%", effective.get() * 100.0)
-                        on:input=move |event| {
+                        on:input:capture=move |event| {
                             if let Ok(value) = event_target_value(&event).parse::<f64>()
                                 && value.is_finite()
                                 && let Some(callback) = on_volume_change
@@ -453,6 +453,66 @@ impl PlayerSettingAction {
     }
 }
 
+/// Bounds and arrow increment for the editable playback speed control.
+#[derive(Clone, Copy, Debug)]
+pub struct PlayerSpeedOptions {
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+}
+
+impl Default for PlayerSpeedOptions {
+    fn default() -> Self {
+        Self {
+            min: 0.05,
+            max: 10.0,
+            step: 0.25,
+        }
+    }
+}
+
+impl PlayerSpeedOptions {
+    fn normalized(self) -> Self {
+        let defaults = Self::default();
+        let positive = |value: f64, default| {
+            if value.is_finite() && value > 0.0 {
+                value
+            } else {
+                default
+            }
+        };
+        let min = positive(self.min, defaults.min);
+        let max = positive(self.max, defaults.max).max(min);
+        let step = positive(self.step, defaults.step);
+        Self { min, max, step }
+    }
+
+    fn nudge(self, rate: f64, direction: f64) -> f64 {
+        let position = rate.clamp(self.min, self.max) / self.step;
+        let nearest = position.round();
+        let tick = if (position - nearest).abs() <= position.abs() * 4.0 * f64::EPSILON {
+            nearest + direction
+        } else if direction < 0.0 {
+            position.floor()
+        } else {
+            position.ceil()
+        };
+        let candidate = tick * self.step;
+        let precision = self
+            .step
+            .to_string()
+            .split_once('.')
+            .map_or(0, |(_, fractional)| fractional.len());
+        let rounded = format!("{candidate:.precision$}")
+            .parse::<f64>()
+            .unwrap_or(candidate);
+        if rounded.is_nan() {
+            return if direction < 0.0 { self.min } else { self.max };
+        }
+        rounded.clamp(self.min, self.max)
+    }
+}
+
 /// Animated settings popover anchored to [`PlayerControlBar`].
 ///
 /// Supports playback speed selection, toggle switches, action items, and an optional
@@ -466,6 +526,7 @@ pub fn PlayerSettingsPopover(
     /// An empty list hides the playback speed control.
     #[prop(default = vec![0.5, 0.75, 1.0, 1.25, 1.5, 2.0])]
     speeds: Vec<f64>,
+    #[prop(optional)] speed_options: PlayerSpeedOptions,
     #[prop(optional)] on_speed_change: Option<Callback<f64>>,
     /// Quality/resolution options. This section is omitted when fewer than 2 options are given.
     #[prop(optional, into)]
@@ -480,15 +541,19 @@ pub fn PlayerSettingsPopover(
     #[prop(optional, into)] class: String,
 ) -> impl IntoView {
     let has_speeds = !speeds.is_empty();
+    let speed_options = speed_options.normalized();
     let apply_speed = move |rate: f64| {
         if rate.is_finite()
-            && rate > 0.0
             && let Some(callback) = on_speed_change
         {
-            callback.run(rate);
+            let next = rate.clamp(speed_options.min, speed_options.max);
+            if next != speed.get_untracked() {
+                callback.run(next);
+            }
         }
     };
-    let speed_nudge = move |delta: f64| apply_speed(speed.get_untracked() + delta);
+    let speed_nudge =
+        move |direction| apply_speed(speed_options.nudge(speed.get_untracked(), direction));
     let commit_speed = move |event: &leptos::web_sys::Event| {
         use leptos::wasm_bindgen::JsCast;
         let Some(input) = event
@@ -516,7 +581,7 @@ pub fn PlayerSettingsPopover(
             <div class="ak-player-settings-content">
                 <button type="button" class="ak-visually-hidden" data-ak-player-settings-close=""
                     tabindex="-1"
-                    on:click=move |_| {
+                    on:click:capture=move |_| {
                         if let Some(callback) = on_close {
                             callback.run(());
                         }
@@ -528,28 +593,39 @@ pub fn PlayerSettingsPopover(
                             <span class="ak-player-settings-heading">"Playback speed"</span>
                             <span class="ak-player-speed-stepper">
                                 <button type="button" class="ak-player-speed-btn" aria-label="Decrease playback speed"
-                                    disabled=move || on_speed_change.is_none() || speed.get() <= 0.25
-                                    on:click=move |_| speed_nudge(-0.25)>
+                                    disabled=move || on_speed_change.is_none() || speed.get() <= speed_options.min
+                                    on:click:capture=move |_| speed_nudge(-1.0)>
                                     <span aria-hidden="true">"‹"</span>
                                 </button>
                                 <span class="ak-player-speed-value">
-                                    <input type="number" step="any" inputmode="decimal"
+                                    <input type="number" step="any" inputmode="decimal" enterkeyhint="done"
+                                        min=speed_options.min.to_string() max=speed_options.max.to_string()
                                         aria-label="Playback speed"
                                         disabled=on_speed_change.is_none()
                                         value=move || speed.get().to_string()
                                         prop:value=move || speed.get().to_string()
-                                        on:change=move |event| commit_speed(&event)
-                                        on:keydown=move |event| {
-                                            if event.key() == "Enter" {
-                                                event.prevent_default();
-                                                commit_speed(&event);
+                                        on:change:capture=move |event| commit_speed(&event)
+                                        on:keydown:capture=move |event| {
+                                            if event.is_composing() || event.key_code() == 229 {
+                                                return;
+                                            }
+                                            match event.key().as_str() {
+                                                "Enter" => {
+                                                    event.prevent_default();
+                                                    commit_speed(&event);
+                                                }
+                                                "ArrowDown" | "ArrowUp" => {
+                                                    event.prevent_default();
+                                                    speed_nudge(if event.key() == "ArrowDown" { -1.0 } else { 1.0 });
+                                                }
+                                                _ => {}
                                             }
                                         } />
                                     <span aria-hidden="true">"×"</span>
                                 </span>
                                 <button type="button" class="ak-player-speed-btn" aria-label="Increase playback speed"
-                                    disabled=on_speed_change.is_none()
-                                    on:click=move |_| speed_nudge(0.25)>
+                                    disabled=move || on_speed_change.is_none() || (speed.get() >= speed_options.max)
+                                    on:click:capture=move |_| speed_nudge(1.0)>
                                     <span aria-hidden="true">"›"</span>
                                 </button>
                             </span>
@@ -574,7 +650,7 @@ pub fn PlayerSettingsPopover(
                                         view! {
                                             <li><button type="button" class="ak-player-quality-btn" data-ak-nav-item=""
                                                 aria-pressed=move || if quality.is_some_and(|q| q.read().as_str() == key_for_aria) { "true" } else { "false" }
-                                                on:click=move |_| {
+                                                on:click:capture=move |_| {
                                                     if let Some(callback) = on_quality_change {
                                                         callback.run(key_for_click.clone());
                                                     }
@@ -622,7 +698,7 @@ pub fn PlayerSettingsPopover(
                                             role="switch"
                                             aria-checked=if checked { "true" } else { "false" }
                                             disabled=item.disabled
-                                            on:click=move |_| {
+                                            on:click:capture=move |_| {
                                                 if let Some(callback) = on_toggle {
                                                     callback.run((key.clone(), !checked));
                                                 }
@@ -651,7 +727,7 @@ pub fn PlayerSettingsPopover(
                                     let key = item.key.clone();
                                     view! {
                                         <button type="button" class="ak-player-action-row"
-                                            on:click=move |_| {
+                                            on:click:capture=move |_| {
                                                 if let Some(callback) = on_action {
                                                     callback.run(key.clone());
                                                 }
@@ -678,4 +754,29 @@ pub fn PlayerSettingsPopover(
         </div>
     }
     .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PlayerSpeedOptions;
+
+    #[test]
+    fn speed_arrows_snap_in_the_requested_direction_and_clamp() {
+        let speed = PlayerSpeedOptions::default();
+        assert_eq!(speed.nudge(2.2, -1.0), 2.0);
+        assert_eq!(speed.nudge(2.2, 1.0), 2.25);
+        assert_eq!(speed.nudge(2.25, -1.0), 2.0);
+        assert_eq!(speed.nudge(0.25, -1.0), 0.05);
+        assert_eq!(speed.nudge(0.05, 1.0), 0.25);
+        assert_eq!(speed.nudge(9.75, 1.0), 10.0);
+        assert_eq!(speed.nudge(10.0, 1.0), 10.0);
+        let speed = PlayerSpeedOptions {
+            min: 0.4,
+            max: 1.1,
+            step: 0.3,
+        };
+        assert_eq!(speed.nudge(0.6, 1.0), 0.9);
+        assert_eq!(speed.nudge(0.9, 1.0), 1.1);
+        assert_eq!(speed.nudge(0.6, -1.0), 0.4);
+    }
 }
