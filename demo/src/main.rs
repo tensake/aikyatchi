@@ -13,17 +13,19 @@ enum Page {
     Counters,
     Navigation,
     Primitives,
+    Player,
     Themes,
 }
 
 impl Page {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Charts,
         Self::Markdown,
         Self::Logs,
         Self::Counters,
         Self::Navigation,
         Self::Primitives,
+        Self::Player,
         Self::Themes,
     ];
 
@@ -35,6 +37,7 @@ impl Page {
             Self::Counters => "counters",
             Self::Navigation => "navigation",
             Self::Primitives => "primitives",
+            Self::Player => "player",
             Self::Themes => "themes",
         }
     }
@@ -47,6 +50,7 @@ impl Page {
             Self::Counters => "Counters",
             Self::Navigation => "Navigation",
             Self::Primitives => "Primitives",
+            Self::Player => "Media player",
             Self::Themes => "Themes",
         }
     }
@@ -64,6 +68,9 @@ impl Page {
             }
             Self::Primitives => {
                 "Buttons, links, fields, and the small pieces that shape a dashboard."
+            }
+            Self::Player => {
+                "Theme-aware media player shell, segmented timeline, controls, overlays, and bar customizer."
             }
             Self::Themes => "Preview palettes and apply them across the entire component library.",
         }
@@ -102,6 +109,7 @@ fn nav_items() -> Vec<NavItem> {
             Page::Counters => || icon("M4 7h3v10M4 17h6M14 8c1-1.5 5-1.7 5 1 0 3-4 4-5 8h6"),
             Page::Navigation => || icon("M3 5h18v14H3zM9 5v14M5.5 9h1M5.5 12h1"),
             Page::Primitives => || icon("M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"),
+            Page::Player => || icon("M4 5h16v14H4zM10 9l5 3-5 3z"),
             Page::Themes => || icon("M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.5-3.3 1 1 0 0 1 .7-1.7h2.3A3.5 3.5 0 0 0 21 12a9 9 0 0 0-9-9zM7 11h.01M10 7h.01M15 8h.01M17 12h.01"),
         })
     }).collect()
@@ -170,6 +178,7 @@ fn App() -> impl IntoView {
                         Page::Counters => view! { <examples::Counters /> }.into_any(),
                         Page::Navigation => view! { <examples::Navigation fragment=fragment /> }.into_any(),
                         Page::Primitives => view! { <examples::Primitives /> }.into_any(),
+                        Page::Player => view! { <examples::Player /> }.into_any(),
                         Page::Themes => view! {
                             <ThemeSelector selected=theme name="demo-theme" label="Color palettes"
                                 description="Choose a palette to preview every component. Your selection is saved in this browser."

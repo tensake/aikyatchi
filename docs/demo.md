@@ -25,6 +25,7 @@ The WebAssembly binary and CLI must use the same `wasm-bindgen` version from the
 | `#counters` | Increase, decrease, and reset raw, decimal, grouped, and padded metrics. | [Counters](../demo/src/examples.rs) |
 | `#navigation` | Hover, focus, and click the sample links. Toggle the sidebar’s persistent highlight to compare it with the moving pill. | [Navigation](../demo/src/examples.rs) |
 | `#primitives` | Try text and icon buttons, click or drag the segmented picker, adjust progress, and compare or pause the two spinner timelines. Try the checkboxes and volume slider with the keyboard. | [Primitives](../demo/src/examples.rs) |
+| `#player` | Hover segmented chapters to inspect preview thumbnails and captions, scrub or toggle buffering to watch the thumb morph into a loading ring, expand the collapsible volume slider, open the settings popover and toggle quality options, trigger hotkey feedback pulses and the floating pill, hide controls to watch subtitles glide down, and drag controls across zones in the bar customizer. | [Media player](../demo/src/examples.rs) |
 | `#themes` | Switch to a light palette, revisit the charts, and reload to see the stored selection. | [Themes and demo shell](../demo/src/main.rs) |
 
 The demo uses sample learning activity. Theme selection is stored in browser local storage.

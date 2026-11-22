@@ -101,3 +101,13 @@ Set these properties on a class passed to the component or on a surrounding them
 | `--ak-spinner-track`, `--ak-spinner-color`, `--ak-spinner-size` | Spinner track color, arc color, and diameter. The arc defaults to the theme accent. |
 
 Set the tokens on a class passed to an individual component or on an ancestor to customize a group. Timing and SVG geometry are configured in the [component options](components.md#loading-spinner).
+
+
+## Media player tokens
+
+| Tokens | Effect |
+| --- | --- |
+| `--ak-player-aspect`, `--ak-player-radius` | Aspect ratio (defaults to `16 / 9`) and outer corner radius of `MediaPlayer`. |
+| `--ak-player-surface`, `--ak-player-border`, `--ak-player-shadow` | Surface fill, border, and shadow shared by the floating control dock, preview card, settings popover, feedback badge, and action pill. |
+| `--ak-player-dock-inset` | Inset margin around the bottom control dock. |
+| `--ak-player-track-height`, `--ak-player-segment-gap`, `--ak-player-thumb-size` | Segmented timeline track thickness, gap between chapters, and resting thumb diameter. |

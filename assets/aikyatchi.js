@@ -724,7 +724,1212 @@ function enhanceSpinner(root) {
   };
 }
 
-const selector = "[data-ak-chart], [data-ak-counter], [data-ak-nav], [data-ak-log], [data-ak-spinner]";
+function playerBounds(element, margin = 8) {
+  const player = element.closest?.("[data-ak-player]");
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  if (!player) {
+    return { left: margin, right: vw - margin, top: margin, bottom: vh - margin };
+  }
+  const rect = player.getBoundingClientRect();
+  return {
+    left: Math.max(rect.left + margin, margin),
+    right: Math.min(rect.right - margin, vw - margin),
+    top: Math.max(rect.top + margin, margin),
+    bottom: Math.min(rect.bottom - margin, vh - margin),
+  };
+}
+
+function enhancePlayer(root) {
+  const dock = root.querySelector("[data-ak-player-dock]");
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+
+  const syncOffset = () => {
+    if (!dock) return;
+    const height = dock.getBoundingClientRect().height;
+    if (height > 0) root.style.setProperty("--ak-player-dock-offset", `${Math.ceil(height)}px`);
+  };
+  const resize = dock ? new ResizeObserver(syncOffset) : null;
+  if (dock) resize.observe(dock);
+  syncOffset();
+
+  // Shared smoothly gliding tooltip (avoids rapid-hover flicker and clears the Skip pill)
+  const sharedTip = document.createElement("div");
+  sharedTip.className = "ak-player-shared-tooltip";
+  sharedTip.setAttribute("role", "tooltip");
+  sharedTip.setAttribute("data-ak-owned", "");
+  root.append(sharedTip);
+  root.setAttribute("data-ak-shared-tip", "");
+  let activeTipWrap = null;
+  let tipWarm = false;
+  let tipWarmTimer = 0;
+
+  const hideSharedTip = () => {
+    activeTipWrap = null;
+    sharedTip.removeAttribute("data-visible");
+    clearTimeout(tipWarmTimer);
+    tipWarmTimer = setTimeout(() => { tipWarm = false; }, 140);
+  };
+
+  const showSharedTip = (wrap) => {
+    if (!wrap || !root.contains(wrap) || wrap.hasAttribute("data-ak-in-overflow")) {
+      hideSharedTip();
+      return;
+    }
+    const source = wrap.querySelector(":scope > .ak-player-tooltip");
+    if (!source) {
+      hideSharedTip();
+      return;
+    }
+    clearTimeout(tipWarmTimer);
+    const labelText = source.querySelector("span")?.textContent ?? "";
+    const kbdText = source.querySelector("kbd")?.textContent ?? "";
+    const span = document.createElement("span");
+    span.textContent = labelText;
+    if (kbdText) {
+      const kbd = document.createElement("kbd");
+      kbd.className = "ak-player-kbd";
+      kbd.textContent = kbdText;
+      sharedTip.replaceChildren(span, kbd);
+    } else {
+      sharedTip.replaceChildren(span);
+    }
+
+    const playerRect = root.getBoundingClientRect();
+    const bounds = playerBounds(wrap, 8);
+    const wrapRect = wrap.getBoundingClientRect();
+    const tipRect = sharedTip.getBoundingClientRect();
+    if (!tipRect.width) return;
+
+    const idealLeft = wrapRect.left + wrapRect.width / 2 - tipRect.width / 2;
+    const clampedLeft = clamp(idealLeft, bounds.left, Math.max(bounds.left, bounds.right - tipRect.width));
+    const tipX = Math.round(clampedLeft - playerRect.left);
+
+    const anchorTop = dock ? dock.getBoundingClientRect().top : wrapRect.top;
+    let tipTopViewport = anchorTop - tipRect.height - 8;
+
+    // Avoid overlapping any visible floating action pill (e.g. bottom-left Skip intro pill)
+    const pill = root.querySelector(".ak-player-pill[data-visible]");
+    if (pill) {
+      const pillRect = pill.getBoundingClientRect();
+      const horizOverlap = clampedLeft - 6 < pillRect.right && clampedLeft + tipRect.width + 6 > pillRect.left;
+      const vertOverlap = tipTopViewport < pillRect.bottom && tipTopViewport + tipRect.height > pillRect.top - 4;
+      if (horizOverlap && vertOverlap) {
+        tipTopViewport = pillRect.top - tipRect.height - 8;
+      }
+    }
+    tipTopViewport = Math.max(bounds.top, tipTopViewport);
+    const tipY = Math.round(tipTopViewport - playerRect.top);
+
+    const isCold = !tipWarm && !sharedTip.hasAttribute("data-visible");
+    if (isCold) {
+      sharedTip.setAttribute("data-instant", "");
+    } else {
+      sharedTip.removeAttribute("data-instant");
+    }
+    sharedTip.style.setProperty("--ak-stip-x", `${tipX}px`);
+    sharedTip.style.setProperty("--ak-stip-y", `${tipY}px`);
+    if (isCold) void sharedTip.offsetWidth;
+    sharedTip.setAttribute("data-visible", "");
+    if (isCold) {
+      requestAnimationFrame(() => sharedTip.removeAttribute("data-instant"));
+    }
+    activeTipWrap = wrap;
+    tipWarm = true;
+  };
+
+  root.addEventListener("pointerover", (event) => {
+    const wrap = event.target.closest?.(".ak-player-btn-wrap");
+    if (wrap && root.contains(wrap)) {
+      if (!wrap.hasAttribute("data-tip-dismissed")) showSharedTip(wrap);
+    }
+  }, events);
+  root.addEventListener("pointerout", (event) => {
+    const wrap = event.target.closest?.(".ak-player-btn-wrap");
+    if (!wrap || wrap.contains(event.relatedTarget)) return;
+    wrap.removeAttribute("data-tip-dismissed");
+    const nextWrap = event.relatedTarget?.closest?.(".ak-player-btn-wrap");
+    if (nextWrap && root.contains(nextWrap) && !nextWrap.hasAttribute("data-ak-in-overflow")) {
+      showSharedTip(nextWrap);
+    } else if (activeTipWrap === wrap) {
+      hideSharedTip();
+    }
+  }, events);
+  root.addEventListener("click", (event) => {
+    const wrap = event.target.closest?.(".ak-player-btn-wrap");
+    if (wrap && root.contains(wrap)) {
+      wrap.setAttribute("data-tip-dismissed", "");
+      hideSharedTip();
+    }
+    const timeBtn = event.target.closest?.("[data-ak-player-time]");
+    if (timeBtn && root.contains(timeBtn) && motion.matches) {
+      const currentSpan = timeBtn.querySelector(".ak-player-time-current");
+      if (currentSpan?.animate) {
+        const up = !timeBtn.hasAttribute("data-remaining");
+        currentSpan.animate(
+          [
+            { opacity: 0.4, transform: `translateY(${up ? 3 : -3}px)` },
+            { opacity: 1, transform: "translateY(0)" },
+          ],
+          { duration: 150, easing: "cubic-bezier(.2, .8, .2, 1)" },
+        );
+      }
+    }
+  }, events);
+  root.addEventListener("focusin", (event) => {
+    if (!event.target.matches?.(":focus-visible")) return;
+    const wrap = event.target.closest?.(".ak-player-btn-wrap");
+    if (wrap && root.contains(wrap)) {
+      wrap.removeAttribute("data-tip-dismissed");
+      showSharedTip(wrap);
+    }
+  }, events);
+  root.addEventListener("focusout", (event) => {
+    const wrap = event.target.closest?.(".ak-player-btn-wrap");
+    if (wrap && !wrap.contains(event.relatedTarget)) {
+      wrap.removeAttribute("data-tip-dismissed");
+      if (activeTipWrap === wrap) hideSharedTip();
+    }
+  }, events);
+
+  const fsSync = root.querySelector("[data-ak-player-fs-sync]");
+  const syncFullscreenToBrowser = () => {
+    const want = root.hasAttribute("data-fullscreen");
+    const isFs = document.fullscreenElement === root;
+    if (want && !isFs && root.requestFullscreen) {
+      root.requestFullscreen().catch(() => {});
+    } else if (!want && isFs && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+    requestAnimationFrame(syncOffset);
+  };
+  const fsObserver = new MutationObserver(syncFullscreenToBrowser);
+  fsObserver.observe(root, { attributes: true, attributeFilter: ["data-fullscreen"] });
+
+  document.addEventListener("fullscreenchange", () => {
+    const isFs = document.fullscreenElement === root;
+    if (fsSync && !isFs && root.hasAttribute("data-fullscreen")) {
+      fsSync.checked = false;
+      fsSync.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    syncOffset();
+  }, events);
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !root.hasAttribute("data-fullscreen")) return;
+    if (root.querySelector("[data-ak-player-modal][data-open], [data-ak-player-settings][data-open]")) return;
+    if (document.fullscreenElement === root) return;
+    if (fsSync) {
+      fsSync.checked = false;
+      fsSync.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }, events);
+
+  // Document Picture-in-Picture API with clean floating mini-player fallback
+  const pipSync = root.querySelector("[data-ak-player-pip-sync]");
+  let pipWindow = null;
+  let pipPlaceholder = null;
+  let pipOriginParent = null;
+  let pipOriginNext = null;
+
+  const restoreFromPip = (notifyLeptos = true) => {
+    root.removeAttribute("data-pip-fallback");
+    if (pipPlaceholder && pipOriginParent) {
+      if (pipPlaceholder.parentNode === pipOriginParent) {
+        pipOriginParent.insertBefore(root, pipPlaceholder);
+        pipPlaceholder.remove();
+      } else if (pipOriginNext && pipOriginNext.parentNode === pipOriginParent) {
+        pipOriginParent.insertBefore(root, pipOriginNext);
+      } else {
+        pipOriginParent.append(root);
+      }
+    }
+    pipPlaceholder = null;
+    pipOriginParent = null;
+    pipOriginNext = null;
+    const win = pipWindow;
+    pipWindow = null;
+    if (win && !win.closed) {
+      try { win.close(); } catch {}
+    }
+    if (notifyLeptos && pipSync && root.hasAttribute("data-pip")) {
+      pipSync.checked = false;
+      pipSync.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    requestAnimationFrame(syncOffset);
+  };
+
+  const enterPip = async () => {
+    if (pipWindow || root.hasAttribute("data-pip-fallback")) return;
+    if (window.documentPictureInPicture?.requestWindow) {
+      try {
+        const win = await window.documentPictureInPicture.requestWindow({ width: 480, height: 270 });
+        pipWindow = win;
+        for (const sheet of document.querySelectorAll('link[rel="stylesheet"], style')) {
+          win.document.head.append(sheet.cloneNode(true));
+        }
+        const scope = root.closest(".ak-ui");
+        win.document.body.className = scope ? scope.className : "ak-ui";
+        if (scope?.dataset.akTheme) win.document.body.dataset.akTheme = scope.dataset.akTheme;
+        win.document.body.style.cssText = "margin:0;width:100vw;height:100vh;display:grid;background:var(--ak-bg);";
+
+        pipOriginParent = root.parentNode;
+        pipOriginNext = root.nextSibling;
+        pipPlaceholder = document.createElement("div");
+        pipPlaceholder.className = "ak-player-pip-placeholder";
+        const msg = document.createElement("span");
+        msg.textContent = "Playing in Picture-in-Picture";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ak-button";
+        btn.dataset.variant = "secondary";
+        btn.dataset.size = "sm";
+        btn.textContent = "Return to tab";
+        btn.addEventListener("click", () => restoreFromPip(true));
+        pipPlaceholder.append(msg, btn);
+        pipOriginParent?.insertBefore(pipPlaceholder, root);
+
+        const openedAt = performance.now();
+        root.style.height = "100%";
+        win.document.body.append(root);
+        win.addEventListener("pagehide", () => {
+          root.style.removeProperty("height");
+          if (performance.now() - openedAt < 250 && root.hasAttribute("data-pip")) {
+            // Browser/webview closed the Document PiP window immediately; use floating PiP fallback.
+            restoreFromPip(false);
+            root.setAttribute("data-pip-fallback", "");
+            requestAnimationFrame(syncOffset);
+          } else {
+            restoreFromPip(true);
+          }
+        }, { once: true });
+        requestAnimationFrame(syncOffset);
+        return;
+      } catch {
+        // Fall through to floating PiP fallback if Document PiP is unavailable or rejected.
+      }
+    }
+    root.setAttribute("data-pip-fallback", "");
+    requestAnimationFrame(syncOffset);
+  };
+
+  const syncPipToBrowser = () => {
+    const want = root.hasAttribute("data-pip");
+    if (want) enterPip();
+    else {
+      root.style.removeProperty("height");
+      restoreFromPip(false);
+    }
+  };
+  const pipObserver = new MutationObserver(syncPipToBrowser);
+  pipObserver.observe(root, { attributes: true, attributeFilter: ["data-pip"] });
+
+  // Unified media surface gestures: hold-to-2x, double-click left/right seek accumulation, single-click play/pause
+  const media = root.querySelector("[data-ak-player-media]");
+  const gestureInput = root.querySelector("[data-ak-player-gesture-input]");
+  const leftPulse = root.querySelector('[data-ak-seek-pulse="left"]');
+  const rightPulse = root.querySelector('[data-ak-seek-pulse="right"]');
+  let holdTimer = 0;
+  let clickTimer = 0;
+  let seekResetTimer = 0;
+  let holding = false;
+  let downPos = null;
+  let lastTap = { side: null, time: 0, seeking: false };
+  let seekAccum = 0;
+
+  const emitGesture = (payload) => {
+    if (!gestureInput) return;
+    gestureInput.value = payload;
+    gestureInput.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  const showSeekPulse = (side, totalDelta) => {
+    const pulse = side === "left" ? leftPulse : rightPulse;
+    const other = side === "left" ? rightPulse : leftPulse;
+    other?.removeAttribute("data-active");
+    if (!pulse) return;
+    const label = pulse.querySelector("[data-ak-seek-label]");
+    const rounded = Math.round(totalDelta);
+    if (label) label.textContent = rounded > 0 ? `+${rounded}s` : `${rounded}s`;
+    pulse.setAttribute("data-active", "");
+    if (motion.matches && pulse.animate) {
+      pulse.animate(
+        [
+          { transform: "translate3d(0, -50%, 0) scale(.92)" },
+          { transform: "translate3d(0, -50%, 0) scale(1.06)", offset: 0.45 },
+          { transform: "translate3d(0, -50%, 0) scale(1)" },
+        ],
+        { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" },
+      );
+    }
+    clearTimeout(seekResetTimer);
+    seekResetTimer = setTimeout(() => {
+      pulse.removeAttribute("data-active");
+      seekAccum = 0;
+      lastTap = { side: null, time: 0, seeking: false };
+    }, 650);
+  };
+
+  if (media && root.hasAttribute("data-gestures")) {
+    media.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      if (event.target.closest?.("button, a, input, select, textarea, [data-ak-player-dock], [data-ak-player-modal]")) return;
+      downPos = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => {
+        if (!downPos) return;
+        holding = true;
+        clearTimeout(clickTimer);
+        root.setAttribute("data-holding-speed", "");
+        emitGesture("hold|1");
+      }, 300);
+    }, events);
+
+    media.addEventListener("pointermove", (event) => {
+      if (!downPos || holding) return;
+      if (Math.hypot(event.clientX - downPos.x, event.clientY - downPos.y) > 12) {
+        clearTimeout(holdTimer);
+      }
+    }, events);
+
+    const endSurfacePointer = (event, cancelled = false) => {
+      if (!downPos || (event.pointerId != null && event.pointerId !== downPos.pointerId)) return;
+      clearTimeout(holdTimer);
+      const start = downPos;
+      downPos = null;
+      if (holding) {
+        holding = false;
+        root.removeAttribute("data-holding-speed");
+        emitGesture("hold|0");
+        return;
+      }
+      if (cancelled || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) return;
+
+      const rect = media.getBoundingClientRect();
+      if (!rect.width) return;
+      const relX = (event.clientX - rect.left) / rect.width;
+      const region = relX < 1 / 3 ? "left" : relX > 2 / 3 ? "right" : "center";
+      const now = performance.now();
+      const step = Number(root.dataset.seekStep) || 5;
+
+      if (region === "left" || region === "right") {
+        const maxGap = lastTap.seeking ? 650 : 450;
+        const withinWindow = lastTap.side === region && (now - lastTap.time) < maxGap;
+        if (withinWindow) {
+          clearTimeout(clickTimer);
+          const delta = region === "right" ? step : -step;
+          seekAccum = lastTap.seeking ? seekAccum + delta : delta;
+          lastTap = { side: region, time: now, seeking: true };
+          showSeekPulse(region, seekAccum);
+          emitGesture(`seek|${delta}`);
+          return;
+        }
+        lastTap = { side: region, time: now, seeking: false };
+        clearTimeout(clickTimer);
+        clickTimer = setTimeout(() => {
+          emitGesture("click");
+        }, 250);
+      } else {
+        const isDoubleCenter = lastTap.side === "center" && (now - lastTap.time) < 300;
+        if (isDoubleCenter) {
+          clearTimeout(clickTimer);
+          lastTap = { side: null, time: 0, seeking: false };
+          if (fsSync) {
+            fsSync.checked = !root.hasAttribute("data-fullscreen");
+            fsSync.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          return;
+        }
+        lastTap = { side: "center", time: now, seeking: false };
+        clearTimeout(clickTimer);
+        clickTimer = setTimeout(() => {
+          emitGesture("click");
+        }, 230);
+      }
+    };
+
+    window.addEventListener("pointerup", (event) => endSurfacePointer(event, false), events);
+    window.addEventListener("pointercancel", (event) => endSurfacePointer(event, true), events);
+  }
+
+  return () => {
+    clearTimeout(holdTimer);
+    clearTimeout(clickTimer);
+    clearTimeout(seekResetTimer);
+    clearTimeout(tipWarmTimer);
+    sharedTip.remove();
+    root.removeAttribute("data-ak-shared-tip");
+    restoreFromPip(false);
+    controller.abort();
+    resize?.disconnect();
+    fsObserver.disconnect();
+    pipObserver.disconnect();
+    root.style.removeProperty("--ak-player-dock-offset");
+  };
+}
+
+function enhancePlayerTimeline(root) {
+  const track = root.querySelector("[data-ak-player-track]");
+  const scrubber = root.querySelector("[data-ak-player-scrubber]");
+  const hoverInput = root.querySelector("[data-ak-player-hover-input]");
+  const preview = root.querySelector("[data-ak-player-preview]");
+  const thumbDot = root.querySelector(".ak-player-thumb-dot");
+  if (!track || !scrubber) return;
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+  let hoveredIndex = null;
+  let pointerDown = false;
+  let dragging = false;
+  let downX = 0;
+  let lastFraction = null;
+
+  const setHoveredIndex = (index) => {
+    if (hoveredIndex === index) return;
+    if (hoveredIndex !== null) {
+      for (const el of root.querySelectorAll(`[data-ak-segment-index="${hoveredIndex}"]`)) {
+        el.removeAttribute("data-hovered");
+      }
+    }
+    hoveredIndex = index;
+    if (hoveredIndex !== null) {
+      for (const el of root.querySelectorAll(`[data-ak-segment-index="${hoveredIndex}"]`)) {
+        el.setAttribute("data-hovered", "");
+      }
+    }
+  };
+
+  const playSeekSettle = () => {
+    if (!motion.matches || !thumbDot?.animate) return;
+    thumbDot.animate(
+      [
+        { transform: "scale(1.15)" },
+        { transform: "scale(1.36)", offset: 0.45 },
+        { transform: "scale(1.22)" },
+      ],
+      { duration: 240, easing: "cubic-bezier(.2, .85, .25, 1)" },
+    );
+  };
+
+  const clampPreview = (fraction) => {
+    if (!preview || fraction === null) return;
+    const trackRect = track.getBoundingClientRect();
+    const previewRect = preview.getBoundingClientRect();
+    if (!trackRect.width) return;
+    const width = previewRect.width || 0;
+    const bounds = playerBounds(root, 8);
+    const minLeft = Math.max(trackRect.left, bounds.left);
+    const maxRight = Math.min(trackRect.right, bounds.right);
+    const minX = minLeft - trackRect.left;
+    const maxX = Math.max(minX, maxRight - trackRect.left - width);
+    const rawX = fraction * trackRect.width - width / 2;
+    root.style.setProperty("--ak-preview-x", `${clamp(rawX, minX, maxX)}px`);
+  };
+
+  const notifyHover = (clientX) => {
+    const duration = Number(root.dataset.duration) || 0;
+    const rect = track.getBoundingClientRect();
+    if (!rect.width || duration <= 0) return null;
+    const fraction = clamp((clientX - rect.left) / rect.width, 0, 1);
+    lastFraction = fraction;
+    const time = fraction * duration;
+    const segments = Array.from(root.querySelectorAll('[data-side="after"] [data-ak-segment-index]'));
+    let activeIdx = null;
+    for (const seg of segments) {
+      const box = seg.getBoundingClientRect();
+      if (clientX >= box.left - 2 && clientX <= box.right + 2) {
+        activeIdx = seg.dataset.akSegmentIndex;
+        break;
+      }
+    }
+    setHoveredIndex(activeIdx);
+    if (hoverInput) {
+      const next = time.toFixed(3);
+      if (hoverInput.value !== next) {
+        hoverInput.value = next;
+        hoverInput.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+    root.toggleAttribute("data-preview-visible", true);
+    clampPreview(fraction);
+    requestAnimationFrame(() => clampPreview(lastFraction));
+    return time;
+  };
+
+  const clearHover = () => {
+    if (pointerDown || dragging) return;
+    lastFraction = null;
+    setHoveredIndex(null);
+    root.removeAttribute("data-preview-visible");
+    if (hoverInput && hoverInput.value !== "") {
+      hoverInput.value = "";
+      hoverInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
+
+  const commitSeek = (time) => {
+    if (time === null || scrubber.disabled) return;
+    scrubber.value = String(time);
+    scrubber.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  track.addEventListener("pointermove", (event) => {
+    if (scrubber.disabled) return;
+    if (event.pointerType === "touch" && !pointerDown) return;
+    if (pointerDown && !dragging && Math.abs(event.clientX - downX) >= 3) {
+      dragging = true;
+      root.toggleAttribute("data-dragging", true);
+    }
+    const time = notifyHover(event.clientX);
+    if (dragging) commitSeek(time);
+  }, events);
+
+  track.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "touch") clearHover();
+  }, events);
+
+  track.addEventListener("pointerdown", (event) => {
+    if (scrubber.disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
+    event.preventDefault();
+    pointerDown = true;
+    dragging = false;
+    downX = event.clientX;
+    track.setPointerCapture?.(event.pointerId);
+    const time = notifyHover(event.clientX);
+    commitSeek(time);
+    playSeekSettle();
+  }, events);
+
+  const endDrag = (event) => {
+    if (!pointerDown) return;
+    pointerDown = false;
+    dragging = false;
+    root.removeAttribute("data-dragging");
+    if (event?.pointerId != null && track.hasPointerCapture?.(event.pointerId)) {
+      track.releasePointerCapture(event.pointerId);
+    }
+    const rect = track.getBoundingClientRect();
+    const inside = event && event.clientX >= rect.left && event.clientX <= rect.right
+      && event.clientY >= rect.top && event.clientY <= rect.bottom;
+    if (!inside || event?.pointerType === "touch") clearHover();
+  };
+  track.addEventListener("pointerup", endDrag, events);
+  track.addEventListener("pointercancel", endDrag, events);
+  track.addEventListener("lostpointercapture", endDrag, events);
+
+  const previewResize = preview ? new ResizeObserver(() => {
+    if (lastFraction !== null) clampPreview(lastFraction);
+  }) : null;
+  if (preview) previewResize.observe(preview);
+
+  return () => {
+    controller.abort();
+    previewResize?.disconnect();
+    setHoveredIndex(null);
+    root.removeAttribute("data-preview-visible");
+    root.removeAttribute("data-dragging");
+  };
+}
+
+function enhancePlayerVolume(root) {
+  const slider = root.querySelector(".ak-player-volume-slider");
+  if (!slider) return;
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+  slider.addEventListener("pointerdown", () => root.setAttribute("data-dragging", ""), events);
+  const stop = () => root.removeAttribute("data-dragging");
+  window.addEventListener("pointerup", stop, events);
+  window.addEventListener("pointercancel", stop, events);
+  root.addEventListener("wheel", (event) => {
+    if (slider.disabled) return;
+    event.preventDefault();
+    const current = Number(slider.value) || 0;
+    const step = event.deltaY < 0 ? 0.05 : -0.05;
+    const next = Math.round(clamp(current + step, 0, 1) * 20) / 20;
+    slider.value = next.toFixed(2);
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  }, { signal: controller.signal, passive: false });
+  return () => {
+    controller.abort();
+    root.removeAttribute("data-dragging");
+  };
+}
+
+function enhancePlayerBar(root) {
+  const host = root.querySelector("[data-ak-overflow-host]");
+  const section = root.querySelector("[data-ak-overflow-section]");
+  if (!host || !section) return;
+  const moved = [];
+  const itemWidths = new WeakMap();
+  let updating = false;
+  let lastWidth = -1;
+  let rafId = 0;
+
+  const getAvailableWidth = () => {
+    const dock = root.closest("[data-ak-player-dock]");
+    if (dock) {
+      const style = getComputedStyle(dock);
+      const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      if (dock.clientWidth > pad) return Math.floor(dock.clientWidth - pad);
+    }
+    return root.clientWidth;
+  };
+
+  const measureContentWidth = () => {
+    const regions = Array.from(root.querySelectorAll(":scope > .ak-player-bar-region"));
+    let total = 0;
+    for (const region of regions) {
+      let regionW = 0;
+      let visibleCount = 0;
+      for (const child of region.children) {
+        if (child.hidden || child.hasAttribute("data-ak-player-settings")) continue;
+        const w = child.offsetWidth;
+        if (w > 0) {
+          regionW += w;
+          visibleCount += 1;
+        }
+      }
+      if (visibleCount > 1) regionW += (visibleCount - 1) * 4;
+      total += regionW;
+    }
+    if (regions.length > 1) total += 10;
+    return total;
+  };
+
+  const restoreItem = (entry) => {
+    const { item, placeholder } = entry;
+    item.removeAttribute("data-ak-in-overflow");
+    if (placeholder.parentNode) {
+      placeholder.parentNode.insertBefore(item, placeholder);
+      placeholder.remove();
+    }
+  };
+
+  const restoreAll = () => {
+    while (moved.length) restoreItem(moved.pop());
+  };
+
+  const observer = new MutationObserver((records) => {
+    if (updating) return;
+    const realChange = records.some((r) =>
+      Array.from(r.addedNodes).concat(Array.from(r.removedNodes))
+        .some((n) => n.nodeType === 1 && !n.hasAttribute("data-ak-overflow-placeholder"))
+    );
+    if (!realChange) return;
+    updating = true;
+    restoreAll();
+    observer.takeRecords();
+    updating = false;
+    cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => syncOverflow(true));
+  });
+
+  const syncOverflow = (force = false) => {
+    if (updating) return;
+    const available = getAvailableWidth();
+    if (!available) return;
+    if (!force && Math.abs(available - lastWidth) < 2) return;
+    lastWidth = available;
+    updating = true;
+    try {
+      const trigger = root.querySelector("[data-ak-player-settings-trigger]");
+      while (moved.length) {
+        const peek = moved[moved.length - 1];
+        const needed = itemWidths.get(peek.item) ?? 36;
+        if (measureContentWidth() + needed + 6 <= available) {
+          restoreItem(moved.pop());
+        } else {
+          break;
+        }
+      }
+
+      if (measureContentWidth() > available) {
+        const leftRegion = root.querySelector('.ak-player-bar-region[data-region="left"]');
+        const rightRegion = root.querySelector('.ak-player-bar-region[data-region="right"]');
+        const rightCandidates = rightRegion
+          ? Array.from(rightRegion.querySelectorAll('[data-ak-overflow-item]:not([data-overflow-priority="primary"])'))
+          : [];
+        const leftCandidates = leftRegion
+          ? Array.from(leftRegion.querySelectorAll('[data-ak-overflow-item]:not([data-overflow-priority="primary"])')).reverse()
+          : [];
+        const candidates = [...rightCandidates, ...leftCandidates];
+
+        for (const item of candidates) {
+          if (measureContentWidth() <= available) break;
+          if (!item.parentNode || item.hasAttribute("data-ak-in-overflow")) continue;
+          itemWidths.set(item, item.offsetWidth || 36);
+          const placeholder = document.createElement("span");
+          placeholder.hidden = true;
+          placeholder.setAttribute("data-ak-overflow-placeholder", "");
+          item.parentNode.insertBefore(placeholder, item);
+          item.setAttribute("data-ak-in-overflow", "");
+          host.append(item);
+          moved.push({ item, placeholder });
+        }
+      }
+
+      const hasOverflow = moved.length > 0;
+      section.hidden = !hasOverflow;
+      trigger?.toggleAttribute("data-has-overflow", hasOverflow);
+    } finally {
+      observer.takeRecords();
+      updating = false;
+    }
+  };
+
+  const resize = new ResizeObserver(() => {
+    cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => syncOverflow(false));
+  });
+  const dock = root.closest("[data-ak-player-dock]") ?? root;
+  resize.observe(dock);
+  for (const region of root.querySelectorAll(".ak-player-bar-region")) {
+    observer.observe(region, { childList: true });
+  }
+  rafId = requestAnimationFrame(() => syncOverflow(true));
+
+  return () => {
+    cancelAnimationFrame(rafId);
+    resize.disconnect();
+    observer.disconnect();
+    updating = true;
+    restoreAll();
+    observer.takeRecords();
+    updating = false;
+    section.hidden = true;
+    root.querySelector("[data-ak-player-settings-trigger]")?.removeAttribute("data-has-overflow");
+  };
+}
+
+function enhancePlayerSettings(root) {
+  const closeBtn = root.querySelector("[data-ak-player-settings-close]");
+  if (!closeBtn) return;
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+
+  const place = () => {
+    if (!root.hasAttribute("data-open")) return;
+    root.style.setProperty("--ak-settings-shift", "0px");
+    const bounds = playerBounds(root, 10);
+    const bar = root.closest(".ak-player-bar") ?? root.parentElement;
+    const barRect = bar.getBoundingClientRect();
+    const availableAbove = Math.max(120, Math.floor(barRect.top - bounds.top - 10));
+    root.style.setProperty("--ak-settings-max-h", `${Math.min(360, availableAbove)}px`);
+    const rect = root.getBoundingClientRect();
+    let shift = 0;
+    if (rect.left < bounds.left) shift = bounds.left - rect.left;
+    else if (rect.right > bounds.right) shift = bounds.right - rect.right;
+    if (Math.abs(shift) > 0.5) root.style.setProperty("--ak-settings-shift", `${Math.round(shift)}px`);
+  };
+
+  const close = () => {
+    if (root.hasAttribute("data-open")) closeBtn.click();
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && root.hasAttribute("data-open")) {
+      event.preventDefault();
+      close();
+    }
+  }, events);
+  document.addEventListener("pointerdown", (event) => {
+    if (!root.hasAttribute("data-open")) return;
+    if (root.contains(event.target)) return;
+    if (event.target.closest?.("[data-ak-player-settings-trigger]")) return;
+    close();
+  }, events);
+  window.addEventListener("resize", place, events);
+
+  const observer = new MutationObserver(() => {
+    if (root.hasAttribute("data-open")) requestAnimationFrame(place);
+  });
+  observer.observe(root, { attributes: true, attributeFilter: ["data-open"] });
+  if (root.hasAttribute("data-open")) requestAnimationFrame(place);
+
+  return () => {
+    controller.abort();
+    observer.disconnect();
+  };
+}
+
+function enhancePlayerFeedback(root) {
+  let animation;
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+  const play = () => {
+    const id = root.dataset.akFeedbackId;
+    const card = root.querySelector("[data-ak-feedback-card]");
+    animation?.cancel();
+    if (!id || !card?.animate) return;
+    const duration = Number(root.dataset.akFeedbackDuration) || 950;
+    const holdEnd = duration >= 2000 ? 0.86 : 0.72;
+    const keyframes = motion.matches
+      ? [
+        { opacity: 0, transform: "scale(.9)" },
+        { opacity: 1, transform: "scale(1)", offset: 0.12 },
+        { opacity: 1, transform: "scale(1)", offset: holdEnd },
+        { opacity: 0, transform: "scale(1.03)" },
+      ]
+      : [
+        { opacity: 0 },
+        { opacity: 1, offset: 0.1 },
+        { opacity: 1, offset: holdEnd },
+        { opacity: 0 },
+      ];
+    animation = card.animate(keyframes, {
+      duration,
+      easing: "cubic-bezier(.2,.8,.2,1)",
+      fill: "forwards",
+    });
+  };
+  root.addEventListener("pointerenter", () => {
+    if (animation?.playState === "running") animation.pause();
+  }, events);
+  root.addEventListener("pointerleave", () => {
+    if (animation?.playState === "paused") animation.play();
+  }, events);
+  const observer = new MutationObserver(play);
+  observer.observe(root, {
+    attributes: true,
+    attributeFilter: ["data-ak-feedback-id", "data-ak-feedback-duration"],
+    childList: true,
+  });
+  play();
+  return () => {
+    controller.abort();
+    observer.disconnect();
+    animation?.cancel();
+  };
+}
+
+function enhancePlayerModal(root) {
+  const closeBtn = root.querySelector("[data-ak-player-modal-close]");
+  if (!closeBtn) return;
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && root.hasAttribute("data-open")) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeBtn.click();
+    }
+  }, events);
+  return () => controller.abort();
+}
+
+function enhancePlayerToast(root) {
+  const dismissBtn = root.querySelector("[data-ak-player-toast-dismiss]");
+  if (!dismissBtn) return;
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+  let timer = 0;
+  let remaining = 0;
+  let startedAt = 0;
+  let hovered = false;
+  let lastKey = "";
+
+  const clearTimer = () => {
+    clearTimeout(timer);
+    timer = 0;
+  };
+
+  const schedule = (ms) => {
+    clearTimer();
+    remaining = ms;
+    if (remaining <= 0 || hovered || !root.hasAttribute("data-visible")) return;
+    startedAt = performance.now();
+    timer = setTimeout(() => {
+      timer = 0;
+      remaining = 0;
+      if (root.hasAttribute("data-visible")) dismissBtn.click();
+    }, remaining);
+  };
+
+  const sync = () => {
+    const visible = root.hasAttribute("data-visible");
+    const key = root.dataset.toastKey ?? "";
+    const ms = Number(root.dataset.autoDismissMs) || 0;
+    if (!visible || ms <= 0) {
+      clearTimer();
+      remaining = 0;
+      lastKey = visible ? key : "";
+      return;
+    }
+    if (key !== lastKey) {
+      lastKey = key;
+      schedule(ms);
+    }
+  };
+
+  root.addEventListener("pointerenter", () => {
+    hovered = true;
+    if (timer) {
+      remaining = Math.max(0, remaining - (performance.now() - startedAt));
+      clearTimer();
+    }
+  }, events);
+  root.addEventListener("pointerleave", () => {
+    hovered = false;
+    if (remaining > 0 && root.hasAttribute("data-visible")) schedule(remaining);
+  }, events);
+
+  const observer = new MutationObserver(sync);
+  observer.observe(root, {
+    attributes: true,
+    attributeFilter: ["data-visible", "data-toast-key", "data-auto-dismiss-ms"],
+  });
+  sync();
+
+  return () => {
+    clearTimer();
+    observer.disconnect();
+    controller.abort();
+  };
+}
+
+function enhancePlayerCustomizer(root) {
+  const input = root.querySelector("[data-ak-customizer-input]");
+  if (!input) return;
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+  let overZone = null;
+  let overChip = null;
+  let dropAfter = false;
+  let drag = null;
+
+  const clearIndicators = () => {
+    overZone?.removeAttribute("data-drag-over");
+    overChip?.removeAttribute("data-drop-before");
+    overChip?.removeAttribute("data-drop-after");
+    overZone = null;
+    overChip = null;
+  };
+
+  const captureRects = () => {
+    const rects = new Map();
+    for (const chip of root.querySelectorAll("[data-ak-drag-item]")) {
+      rects.set(chip.dataset.akDragItem, chip.getBoundingClientRect());
+    }
+    return rects;
+  };
+
+  const animateFlip = (before) => {
+    if (!motion.matches) return;
+    requestAnimationFrame(() => {
+      for (const chip of root.querySelectorAll("[data-ak-drag-item]")) {
+        const prev = before.get(chip.dataset.akDragItem);
+        if (!prev || !chip.animate) continue;
+        const next = chip.getBoundingClientRect();
+        const dx = prev.left - next.left;
+        const dy = prev.top - next.top;
+        if (Math.hypot(dx, dy) < 1) continue;
+        chip.animate(
+          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],
+          { duration: 200, easing: "cubic-bezier(.2,.8,.2,1)" },
+        );
+      }
+    });
+  };
+
+  const resolveDropTarget = (zone, clientX, clientY, draggedId) => {
+    const chips = Array.from(zone.querySelectorAll("[data-ak-drag-item]"))
+      .filter((chip) => chip.dataset.akDragItem !== draggedId);
+    if (!chips.length) return { chip: null, after: false };
+    let best = null;
+    let bestScore = Infinity;
+    for (const chip of chips) {
+      const box = chip.getBoundingClientRect();
+      const cx = box.left + box.width / 2;
+      const cy = box.top + box.height / 2;
+      const score = Math.abs(clientY - cy) * 3 + Math.abs(clientX - cx);
+      if (score < bestScore) {
+        bestScore = score;
+        best = { chip, after: clientX > cx };
+      }
+    }
+    return best ?? { chip: null, after: false };
+  };
+
+  const findZoneAt = (clientX, clientY) => {
+    const stack = document.elementsFromPoint(clientX, clientY);
+    for (const el of stack) {
+      const drop = el.closest?.("[data-ak-drop-zone]");
+      if (drop && root.contains(drop)) return drop;
+      const card = el.closest?.(".ak-customizer-zone");
+      if (card && root.contains(card)) return card.querySelector("[data-ak-drop-zone]");
+    }
+    return null;
+  };
+
+  const cleanupDrag = () => {
+    if (!drag) return;
+    drag.chip?.removeAttribute("data-dragging");
+    drag.ghost?.remove();
+    drag.abort.abort();
+    document.body.style.removeProperty("user-select");
+    drag = null;
+    clearIndicators();
+  };
+
+  root.addEventListener("click", (event) => {
+    if (event.target.closest?.(".ak-customizer-mini-btn, .ak-customizer-header .ak-button")) {
+      const before = captureRects();
+      animateFlip(before);
+    }
+  }, { signal: controller.signal, capture: true });
+
+  root.addEventListener("dragstart", (event) => {
+    if (event.target.closest?.("[data-ak-drag-item]")) event.preventDefault();
+  }, events);
+
+  root.addEventListener("pointerdown", (down) => {
+    if (drag || (down.pointerType === "mouse" && down.button !== 0)) return;
+    if (down.target.closest?.(".ak-customizer-mini-btn")) return;
+    const chip = down.target.closest?.("[data-ak-drag-item]");
+    if (!chip || !root.contains(chip) || chip.hasAttribute("data-locked")) return;
+    if (down.pointerType === "mouse") down.preventDefault();
+
+    const id = chip.dataset.akDragItem;
+    const box = chip.getBoundingClientRect();
+    const offsetX = down.clientX - box.left;
+    const offsetY = down.clientY - box.top;
+    const abort = new AbortController();
+    const listen = { signal: abort.signal };
+
+    drag = { id, chip, started: false, ghost: null, abort };
+
+    const updateHover = (clientX, clientY) => {
+      const zone = findZoneAt(clientX, clientY);
+      if (overZone !== zone) {
+        overZone?.removeAttribute("data-drag-over");
+        overZone = zone;
+        overZone?.setAttribute("data-drag-over", "");
+      }
+      if (!zone) {
+        overChip?.removeAttribute("data-drop-before");
+        overChip?.removeAttribute("data-drop-after");
+        overChip = null;
+        return;
+      }
+      const { chip: targetChip, after } = resolveDropTarget(zone, clientX, clientY, id);
+      if (overChip && overChip !== targetChip) {
+        overChip.removeAttribute("data-drop-before");
+        overChip.removeAttribute("data-drop-after");
+      }
+      if (targetChip) {
+        dropAfter = after;
+        overChip = targetChip;
+        targetChip.toggleAttribute("data-drop-before", !dropAfter);
+        targetChip.toggleAttribute("data-drop-after", dropAfter);
+      } else {
+        overChip = null;
+      }
+    };
+
+    window.addEventListener("pointermove", (event) => {
+      if (!drag || event.pointerId !== down.pointerId) return;
+      if (!drag.started) {
+        if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 4) return;
+        drag.started = true;
+        document.body.style.userSelect = "none";
+        chip.setAttribute("data-dragging", "");
+        const ghost = chip.cloneNode(true);
+        ghost.classList.add("ak-customizer-ghost");
+        ghost.removeAttribute("data-dragging");
+        ghost.style.width = `${box.width}px`;
+        const scope = root.closest(".ak-ui") ?? document.body;
+        scope.append(ghost);
+        drag.ghost = ghost;
+      }
+      event.preventDefault();
+      drag.ghost.style.transform = `translate3d(${event.clientX - offsetX}px, ${event.clientY - offsetY}px, 0) scale(1.03)`;
+      updateHover(event.clientX, event.clientY);
+    }, listen);
+
+    window.addEventListener("pointerup", (event) => {
+      if (!drag || event.pointerId !== down.pointerId) return;
+      const wasDragging = drag.started;
+      const zone = wasDragging ? (overZone ?? findZoneAt(event.clientX, event.clientY)) : null;
+      const targetChip = overChip;
+      const after = dropAfter;
+      cleanupDrag();
+      if (!wasDragging || !zone) return;
+      const zoneKey = zone.dataset.akDropZone;
+      const allChips = Array.from(zone.querySelectorAll("[data-ak-drag-item]"));
+      let targetIndex = allChips.length;
+      const resolved = targetChip && zone.contains(targetChip)
+        ? { chip: targetChip, after }
+        : resolveDropTarget(zone, event.clientX, event.clientY, id);
+      if (resolved.chip) {
+        const idx = allChips.indexOf(resolved.chip);
+        if (idx >= 0) targetIndex = resolved.after ? idx + 1 : idx;
+      }
+      const before = captureRects();
+      input.value = `${id}|${zoneKey}|${targetIndex}`;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      animateFlip(before);
+    }, listen);
+
+    window.addEventListener("pointercancel", cleanupDrag, listen);
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") cleanupDrag();
+    }, listen);
+  }, events);
+
+  return () => {
+    cleanupDrag();
+    controller.abort();
+    clearIndicators();
+  };
+}
+
+function enhancePlayerSidebar(root) {
+  const list = root.querySelector("[data-ak-sidebar-list]");
+  if (!list) return;
+  let lastActive = null;
+
+  const scrollToActive = () => {
+    if (!root.hasAttribute("data-open")) return;
+    const active = list.querySelector("[data-ak-cue-row][data-active]");
+    if (!active || active === lastActive) return;
+    lastActive = active;
+    const listRect = list.getBoundingClientRect();
+    const rowRect = active.getBoundingClientRect();
+    const targetTop = list.scrollTop + (rowRect.top - listRect.top) - (listRect.height - rowRect.height) / 2;
+    list.scrollTo({
+      top: Math.max(0, targetTop),
+      behavior: motion.matches ? "smooth" : "auto",
+    });
+  };
+
+  const observer = new MutationObserver(scrollToActive);
+  observer.observe(root, {
+    attributes: true,
+    attributeFilter: ["data-open", "data-active"],
+    subtree: true,
+    childList: true,
+  });
+  requestAnimationFrame(scrollToActive);
+
+  return () => observer.disconnect();
+}
+
+const selector = [
+  "[data-ak-chart]",
+  "[data-ak-counter]",
+  "[data-ak-nav]",
+  "[data-ak-log]",
+  "[data-ak-spinner]",
+  "[data-ak-player]",
+  "[data-ak-player-bar]",
+  "[data-ak-player-timeline]",
+  "[data-ak-player-volume]",
+  "[data-ak-player-settings]",
+  "[data-ak-player-feedback]",
+  "[data-ak-player-modal]",
+  "[data-ak-player-toast]",
+  "[data-ak-player-sidebar]",
+  "[data-ak-player-customizer]",
+].join(", ");
 const mounted = new WeakMap();
 
 function mount(root) {
@@ -733,6 +1938,16 @@ function mount(root) {
     : root.hasAttribute("data-ak-counter") ? enhanceCounter(root)
     : root.hasAttribute("data-ak-log") ? enhanceLog(root)
     : root.hasAttribute("data-ak-spinner") ? enhanceSpinner(root)
+    : root.hasAttribute("data-ak-player") ? enhancePlayer(root)
+    : root.hasAttribute("data-ak-player-bar") ? enhancePlayerBar(root)
+    : root.hasAttribute("data-ak-player-timeline") ? enhancePlayerTimeline(root)
+    : root.hasAttribute("data-ak-player-volume") ? enhancePlayerVolume(root)
+    : root.hasAttribute("data-ak-player-settings") ? enhancePlayerSettings(root)
+    : root.hasAttribute("data-ak-player-feedback") ? enhancePlayerFeedback(root)
+    : root.hasAttribute("data-ak-player-modal") ? enhancePlayerModal(root)
+    : root.hasAttribute("data-ak-player-toast") ? enhancePlayerToast(root)
+    : root.hasAttribute("data-ak-player-sidebar") ? enhancePlayerSidebar(root)
+    : root.hasAttribute("data-ak-player-customizer") ? enhancePlayerCustomizer(root)
     : enhanceNav(root);
   if (clean) mounted.set(root, clean);
 }

@@ -597,3 +597,1052 @@ pub fn Markdown() -> impl IntoView {
       </div>
     }
 }
+
+fn player_icon(path: &'static str) -> AnyView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d=path />
+        </svg>
+    }
+    .into_any()
+}
+
+fn scene_caption(time: f64) -> &'static str {
+    if time < 35.0 {
+        "Title sequence over early morning coastal fog."
+    } else if time < 120.0 {
+        "Wide shot of the timber pavilion overlooking the valley."
+    } else if time < 205.0 {
+        "Inside the workshop: hand-planing cedar joinery."
+    } else if time < 250.0 {
+        "Warm late-afternoon light crossing the courtyard."
+    } else {
+        "Closing credits and location notes."
+    }
+}
+
+fn scene_palette(time: f64) -> (&'static str, &'static str, &'static str) {
+    if time < 35.0 {
+        (
+            "Title sequence",
+            "var(--ak-secondary)",
+            "M0 64 Q45 48 90 58 T180 50 L180 100 L0 100 Z",
+        )
+    } else if time < 120.0 {
+        (
+            "Opening vista",
+            "var(--ak-accent)",
+            "M0 72 L48 34 L94 62 L132 28 L180 68 L180 100 L0 100 Z",
+        )
+    } else if time < 205.0 {
+        (
+            "Studio workshop",
+            "var(--ak-success)",
+            "M18 82 V38 H74 V82 M96 82 V28 H162 V82",
+        )
+    } else if time < 250.0 {
+        (
+            "Evening light",
+            "var(--ak-warning)",
+            "M0 78 Q90 36 180 74 L180 100 L0 100 Z",
+        )
+    } else {
+        (
+            "Credits",
+            "var(--ak-secondary)",
+            "M34 38 H146 M48 54 H132 M62 70 H118",
+        )
+    }
+}
+
+#[component]
+pub fn Player() -> impl IntoView {
+    let duration = 285.0_f64;
+    let current_time = RwSignal::new(22.0_f64);
+    let playing = RwSignal::new(false);
+    let controls_visible = RwSignal::new(true);
+    let buffering = RwSignal::new(false);
+    let volume = RwSignal::new(0.75_f64);
+    let muted = RwSignal::new(false);
+    let captions_on = RwSignal::new(true);
+    let pip_on = RwSignal::new(false);
+    let fullscreen = RwSignal::new(false);
+    let settings_open = RwSignal::new(false);
+    let speed = RwSignal::new(1.0_f64);
+    let multi_quality = RwSignal::new(true);
+    let quality = RwSignal::new("1080p".to_owned());
+    let loop_playback = RwSignal::new(false);
+    let auto_advance = RwSignal::new(true);
+    let force_pill = RwSignal::new(true);
+    let hover_time = RwSignal::new(None::<f64>);
+    let feedback_seq = RwSignal::new(0_u64);
+    let feedback = RwSignal::new(None::<PlayerFeedbackState>);
+    let last_action = RwSignal::new("Ready — hover the timeline or trigger controls.".to_owned());
+
+    let push_feedback = move |event: PlayerFeedbackEvent, note: String| {
+        let next_id = feedback_seq.get_untracked() + 1;
+        feedback_seq.set(next_id);
+        feedback.set(Some(PlayerFeedbackState::new(next_id, event)));
+        last_action.set(note);
+    };
+
+    let segments = vec![
+        TimelineSegment::new("intro", "Intro", 0.0, 35.0).with_marked(true),
+        TimelineSegment::new("vista", "Opening vista", 35.0, 120.0),
+        TimelineSegment::new("workshop", "Studio workshop", 120.0, 205.0),
+        TimelineSegment::new("evening", "Evening light", 205.0, 250.0),
+        TimelineSegment::new("credits", "Credits", 250.0, duration).with_marked(true),
+    ];
+
+    let buffered = vec![
+        BufferedRange::new(0.0, 142.0),
+        BufferedRange::new(165.0, 232.0),
+    ];
+
+    let preview = Signal::derive(move || {
+        hover_time
+            .get()
+            .map(|time| TimelinePreview::new(time).with_caption(scene_caption(time)))
+    });
+
+    let custom_controls = vec![
+        PlayerCustomControl::new("play", "Play / Pause", PlayerBarZone::LeftBar)
+            .with_icon(|| player_icon("M8 5v14l11-7z"))
+            .with_shortcut("Space")
+            .with_priority(PlayerControlPriority::Primary),
+        PlayerCustomControl::new("seek-back", "Seek -10s", PlayerBarZone::LeftBar)
+            .with_icon(|| player_icon("M11 6 5 12l6 6M19 6l-6 6 6 6"))
+            .with_shortcut("J"),
+        PlayerCustomControl::new("seek-forward", "Seek +10s", PlayerBarZone::LeftBar)
+            .with_icon(|| player_icon("M13 6l6 6-6 6M5 6l6 6-6 6"))
+            .with_shortcut("L"),
+        PlayerCustomControl::new("volume", "Volume", PlayerBarZone::LeftBar)
+            .with_icon(|| player_icon("M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7"))
+            .with_shortcut("M"),
+        PlayerCustomControl::new("time", "Time readout", PlayerBarZone::LeftBar)
+            .with_icon(|| player_icon("M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z")),
+        PlayerCustomControl::new("capture", "Update last card", PlayerBarZone::RightBar)
+            .with_icon(|| {
+                player_icon("M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2")
+            })
+            .with_shortcut("E")
+            .with_kind(PlayerControlKind::Stateful),
+        PlayerCustomControl::new("transcript", "Transcript sidebar", PlayerBarZone::RightBar)
+            .with_icon(|| player_icon("M4 6h16M4 12h10M4 18h12M18 11v8"))
+            .with_shortcut("T")
+            .with_kind(PlayerControlKind::Toggle),
+        PlayerCustomControl::new("captions", "Subtitles", PlayerBarZone::RightBar)
+            .with_icon(|| player_icon("M4 6h16v12H4zM8 11h3m2 0h3M8 14h5"))
+            .with_shortcut("C")
+            .with_kind(PlayerControlKind::Toggle),
+        PlayerCustomControl::new("pip", "Picture in picture", PlayerBarZone::RightBar)
+            .with_icon(|| player_icon("M3 5h18v14H3zM12 11h7v6h-7z"))
+            .with_shortcut("P")
+            .with_kind(PlayerControlKind::Toggle),
+        PlayerCustomControl::new("fullscreen", "Fullscreen", PlayerBarZone::RightBar)
+            .with_icon(|| player_icon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"))
+            .with_shortcut("F")
+            .with_kind(PlayerControlKind::Toggle),
+        PlayerCustomControl::new("speed", "Playback speed", PlayerBarZone::SettingsPopover)
+            .with_icon(|| player_icon("M12 12 16 8M4.5 16.5a9 9 0 1 1 15 0")),
+        PlayerCustomControl::new("quality", "Quality", PlayerBarZone::SettingsPopover)
+            .with_icon(|| player_icon("M4 7h16M4 12h16M4 17h16M8 5v4M16 10v4M11 15v4")),
+        PlayerCustomControl::new("loop", "Loop", PlayerBarZone::SettingsPopover)
+            .with_icon(|| {
+                player_icon(
+                    "M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
+                )
+            })
+            .with_kind(PlayerControlKind::Toggle),
+        PlayerCustomControl::new("bookmark", "Bookmark cue", PlayerBarZone::Hidden)
+            .with_icon(|| player_icon("M6 4h12v17l-6-4-6 4z"))
+            .with_shortcut("B"),
+        PlayerCustomControl::new("theater", "Theater mode", PlayerBarZone::Hidden)
+            .with_icon(|| player_icon("M3 6h18v12H3z"))
+            .with_kind(PlayerControlKind::Toggle),
+        PlayerCustomControl::new("snapshot", "Frame snapshot", PlayerBarZone::Hidden)
+            .with_icon(|| {
+                player_icon("M4 7h3l2-2h6l2 2h3v12H4zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z")
+            })
+            .with_shortcut("K"),
+    ];
+    let default_layout = PlayerBarLayout::from_controls(&custom_controls);
+    let customizer_items: Vec<PlayerBarControlItem> = custom_controls
+        .iter()
+        .map(PlayerCustomControl::to_bar_item)
+        .collect();
+    let bar_layout = RwSignal::new(default_layout.clone());
+    let theater_on = RwSignal::new(false);
+    let sidebar_open = RwSignal::new(false);
+    let stream_info_open = RwSignal::new(false);
+    let saved_speed = RwSignal::new(None::<f64>);
+    let frameless_dock = RwSignal::new(false);
+    let capture_state = RwSignal::new(PlayerActionState::Idle);
+    let toast_seq = RwSignal::new(0_u64);
+    let toast_state = RwSignal::new(None::<PlayerToastState>);
+
+    let sample_cues = vec![
+        PlayerCueItem::new(
+            "cue-1",
+            4.0,
+            "Early morning fog drifts across the coastal ridge.",
+        )
+        .with_end(18.0)
+        .with_secondary_text("Intro"),
+        PlayerCueItem::new(
+            "cue-2",
+            18.0,
+            "Title sequence over early morning coastal fog.",
+        )
+        .with_end(35.0)
+        .with_secondary_text("Intro"),
+        PlayerCueItem::new(
+            "cue-3",
+            35.0,
+            "Wide shot of the timber pavilion overlooking the valley.",
+        )
+        .with_end(68.0)
+        .with_secondary_text("Opening vista"),
+        PlayerCueItem::new(
+            "cue-4",
+            68.0,
+            "Cedar beams weather to silver after three coastal winters.",
+        )
+        .with_end(96.0)
+        .with_secondary_text("Opening vista"),
+        PlayerCueItem::new(
+            "cue-5",
+            96.0,
+            "Footsteps along the gravel path toward the main hall.",
+        )
+        .with_end(120.0)
+        .with_secondary_text("Opening vista"),
+        PlayerCueItem::new(
+            "cue-6",
+            120.0,
+            "Inside the workshop: hand-planing cedar joinery.",
+        )
+        .with_end(160.0)
+        .with_secondary_text("Studio workshop"),
+        PlayerCueItem::new(
+            "cue-7",
+            160.0,
+            "Each mortise is fitted dry before final assembly.",
+        )
+        .with_end(205.0)
+        .with_secondary_text("Studio workshop"),
+        PlayerCueItem::new(
+            "cue-8",
+            205.0,
+            "Warm late-afternoon light crossing the courtyard.",
+        )
+        .with_end(250.0)
+        .with_secondary_text("Evening light"),
+        PlayerCueItem::new("cue-9", 250.0, "Closing credits and location notes.")
+            .with_end(285.0)
+            .with_secondary_text("Credits"),
+    ];
+    let cues_sig = RwSignal::new(sample_cues);
+    let active_cue_key = Signal::derive(move || {
+        let t = current_time.get();
+        cues_sig.with(|list| {
+            list.iter()
+                .find(|cue| t >= cue.start && cue.end.is_none_or(|end| t < end))
+                .or_else(|| list.last())
+                .map(|cue| cue.key.clone())
+        })
+    });
+    let cue_row_actions = RwSignal::new(vec![
+        PlayerCueAction::new("replay", "Replay cue")
+            .with_icon(|| player_icon("M4 12a8 8 0 1 0 2.3-5.6L4 9m0-5v5h5")),
+        PlayerCueAction::new("bookmark", "Bookmark cue")
+            .with_icon(|| player_icon("M6 4h12v17l-6-4-6 4z")),
+    ]);
+
+    let trigger_capture = move |succeed: bool| {
+        if capture_state.get_untracked() == PlayerActionState::Pending {
+            return;
+        }
+        let id = toast_seq.get_untracked() + 1;
+        toast_seq.set(id);
+        let stamp = format_player_time(current_time.get_untracked());
+        capture_state.set(PlayerActionState::Pending);
+        toast_state.set(Some(PlayerToastState::new(
+            id,
+            PlayerToastStatus::Pending,
+            "Updating...",
+        )));
+        last_action.set(format!("Updating last card at {stamp}..."));
+        set_timeout(
+            move || {
+                if toast_seq.get_untracked() != id {
+                    return;
+                }
+                if succeed {
+                    capture_state.set(PlayerActionState::Success);
+                    toast_state.set(Some(
+                        PlayerToastState::new(id, PlayerToastStatus::Success, "Updated")
+                            .with_detail(stamp.clone())
+                            .with_auto_dismiss_ms(3200),
+                    ));
+                    last_action.set(format!("Updated last card at {stamp}"));
+                } else {
+                    capture_state.set(PlayerActionState::Error);
+                    toast_state.set(Some(
+                        PlayerToastState::new(id, PlayerToastStatus::Error, "Update failed")
+                            .with_auto_dismiss_ms(3600),
+                    ));
+                    last_action.set("Update failed".into());
+                }
+                set_timeout(
+                    move || {
+                        if toast_seq.get_untracked() == id {
+                            capture_state.set(PlayerActionState::Idle);
+                        }
+                    },
+                    std::time::Duration::from_millis(1600),
+                );
+            },
+            std::time::Duration::from_millis(650),
+        );
+    };
+
+    let key_listener = window_event_listener(leptos::ev::keydown, move |event| {
+        if event.ctrl_key() || event.meta_key() || event.alt_key() {
+            return;
+        }
+        if let Some(target) = event.target()
+            && let Ok(el) =
+                leptos::wasm_bindgen::JsCast::dyn_into::<leptos::web_sys::Element>(target)
+        {
+            let tag = el.tag_name();
+            if matches!(tag.as_str(), "INPUT" | "TEXTAREA" | "SELECT") {
+                return;
+            }
+        }
+        match event.key().as_str() {
+            " " => {
+                event.prevent_default();
+                let next = !playing.get_untracked();
+                playing.set(next);
+                push_feedback(
+                    if next {
+                        PlayerFeedbackEvent::Play
+                    } else {
+                        PlayerFeedbackEvent::Pause
+                    },
+                    if next {
+                        "Playing (Space)".into()
+                    } else {
+                        "Paused (Space)".into()
+                    },
+                );
+            }
+            "j" | "J" => {
+                let next = (current_time.get_untracked() - 10.0).clamp(0.0, duration);
+                current_time.set(next);
+                push_feedback(
+                    PlayerFeedbackEvent::Seek(-10.0),
+                    format!("Seeked to {} (J)", format_player_time(next)),
+                );
+            }
+            "l" | "L" => {
+                let next = (current_time.get_untracked() + 10.0).clamp(0.0, duration);
+                current_time.set(next);
+                push_feedback(
+                    PlayerFeedbackEvent::Seek(10.0),
+                    format!("Seeked to {} (L)", format_player_time(next)),
+                );
+            }
+            "m" | "M" => {
+                let next = !muted.get_untracked();
+                muted.set(next);
+                push_feedback(
+                    PlayerFeedbackEvent::Volume(volume.get_untracked(), next),
+                    if next {
+                        "Muted (M)".into()
+                    } else {
+                        "Unmuted (M)".into()
+                    },
+                );
+            }
+            "s" | "S" => {
+                let target = if current_time.get_untracked() >= 250.0 {
+                    0.0
+                } else {
+                    35.0
+                };
+                current_time.set(target);
+                push_feedback(
+                    PlayerFeedbackEvent::Custom {
+                        label: if target == 0.0 {
+                            "Restarted".into()
+                        } else {
+                            "Skipped intro".into()
+                        },
+                        detail: Some(format_player_time(target)),
+                    },
+                    format!("Jumped to {} (S)", format_player_time(target)),
+                );
+            }
+            _ => {}
+        }
+    });
+    on_cleanup(move || key_listener.remove());
+    let qualities = Signal::derive(move || {
+        let in_settings = bar_layout.read().settings.iter().any(|id| id == "quality");
+        if !in_settings {
+            return vec![];
+        }
+        if multi_quality.get() {
+            vec![
+                PlayerQualityOption::new("2160p", "4K UHD").with_detail("60fps"),
+                PlayerQualityOption::new("1080p", "1080p HD").with_detail("60fps"),
+                PlayerQualityOption::new("720p", "720p").with_detail("30fps"),
+                PlayerQualityOption::new("auto", "Auto"),
+            ]
+        } else {
+            vec![PlayerQualityOption::new("1080p", "1080p HD")]
+        }
+    });
+
+    let toggles = Signal::derive(move || {
+        let mut list = Vec::new();
+        let settings_ids = bar_layout.read().settings.clone();
+        for id in &settings_ids {
+            match id.as_str() {
+                "captions" => list.push(
+                    PlayerSettingToggle::new("captions", "Subtitles", captions_on.get())
+                        .with_description("Overlay captions above dock"),
+                ),
+                "loop" => list.push(PlayerSettingToggle::new(
+                    "loop",
+                    "Loop playback",
+                    loop_playback.get(),
+                )),
+                "pip" => list.push(PlayerSettingToggle::new(
+                    "pip",
+                    "Picture in picture",
+                    pip_on.get(),
+                )),
+                "theater" => list.push(PlayerSettingToggle::new(
+                    "theater",
+                    "Theater mode",
+                    theater_on.get(),
+                )),
+                _ => {}
+            }
+        }
+        list.push(PlayerSettingToggle::new(
+            "advance",
+            "Auto-advance",
+            auto_advance.get(),
+        ));
+        list
+    });
+
+    let actions_sig = Signal::derive(move || {
+        let mut list = vec![
+            PlayerSettingAction::new("stats", "Stream info")
+                .with_detail("AV1 · 48 kHz")
+                .with_shortcut("I"),
+            PlayerSettingAction::new("reset-speed", "Reset speed")
+                .with_detail("1×")
+                .with_shortcut("R"),
+        ];
+        if bar_layout.read().settings.iter().any(|id| id == "snapshot") {
+            list.push(
+                PlayerSettingAction::new("snapshot", "Frame snapshot")
+                    .with_detail("PNG")
+                    .with_shortcut("K"),
+            );
+        }
+        list
+    });
+
+    let render_bar_item = move |id: &str| -> AnyView {
+        match id {
+            "play" => view! {
+                <PlayerControlButton
+                    label=Signal::derive(move || if playing.get() { "Pause".to_owned() } else { "Play".to_owned() })
+                    shortcut="Space"
+                    priority=PlayerControlPriority::Primary
+                    icon=move || if playing.get() {
+                        view! {
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <rect x="6" y="5" width="4" height="14" rx="1" />
+                                <rect x="14" y="5" width="4" height="14" rx="1" />
+                            </svg>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M7.5 5v14l11.5-7z" />
+                            </svg>
+                        }.into_any()
+                    }
+                    on_press=Callback::new(move |_| {
+                        let next = !playing.get_untracked();
+                        playing.set(next);
+                        last_action.set(if next { "Playing".into() } else { "Paused".into() });
+                    }) />
+            }
+            .into_any(),
+            "seek-back" => view! {
+                <PlayerControlButton
+                    label="Rewind 10 seconds"
+                    tooltip="Seek −10s"
+                    shortcut="J"
+                    icon=|| player_icon("M11 6 5 12l6 6M19 6l-6 6 6 6")
+                    on_press=Callback::new(move |_| {
+                        let next = (current_time.get_untracked() - 10.0).clamp(0.0, duration);
+                        current_time.set(next);
+                        last_action.set(format!("Seeked to {}", format_player_time(next)));
+                    }) />
+            }
+            .into_any(),
+            "seek-forward" => view! {
+                <PlayerControlButton
+                    label="Forward 10 seconds"
+                    tooltip="Seek +10s"
+                    shortcut="L"
+                    icon=|| player_icon("M13 6l6 6-6 6M5 6l6 6-6 6")
+                    on_press=Callback::new(move |_| {
+                        let next = (current_time.get_untracked() + 10.0).clamp(0.0, duration);
+                        current_time.set(next);
+                        last_action.set(format!("Seeked to {}", format_player_time(next)));
+                    }) />
+            }
+            .into_any(),
+            "volume" => view! {
+                <PlayerVolumeControl
+                    volume=volume
+                    muted=muted
+                    on_volume_change=Callback::new(move |level| {
+                        volume.set(level);
+                        if level > 0.0 && muted.get_untracked() {
+                            muted.set(false);
+                        }
+                        push_feedback(
+                            PlayerFeedbackEvent::Volume(level, false),
+                            format!("Volume {}%", (level * 100.0).round() as u32),
+                        );
+                    })
+                    on_mute_toggle=Callback::new(move |_| {
+                        let next = !muted.get_untracked();
+                        muted.set(next);
+                        last_action.set(if next { "Muted".into() } else { "Unmuted".into() });
+                    }) />
+            }
+            .into_any(),
+            "capture" => view! {
+                <PlayerActionButton
+                    label="Update last card"
+                    tooltip="Update last card"
+                    shortcut="E"
+                    state=capture_state
+                    icon=|| player_icon("M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2")
+                    on_press=Callback::new(move |_| trigger_capture(true)) />
+            }
+            .into_any(),
+            "transcript" => view! {
+                <PlayerControlButton
+                    label="Transcript sidebar"
+                    shortcut="T"
+                    active=sidebar_open
+                    icon=|| player_icon("M4 6h16M4 12h10M4 18h12M18 11v8")
+                    on_press=Callback::new(move |_| {
+                        let next = !sidebar_open.get_untracked();
+                        sidebar_open.set(next);
+                        last_action.set(if next { "Transcript sidebar opened".into() } else { "Transcript sidebar closed".into() });
+                    }) />
+            }
+            .into_any(),
+            "bookmark" => view! {
+                <PlayerControlButton
+                    label="Bookmark cue"
+                    shortcut="B"
+                    icon=|| player_icon("M6 4h12v17l-6-4-6 4z")
+                    on_press=Callback::new(move |_| {
+                        let id = toast_seq.get_untracked() + 1;
+                        toast_seq.set(id);
+                        let stamp = format_player_time(current_time.get_untracked());
+                        toast_state.set(Some(
+                            PlayerToastState::new(id, PlayerToastStatus::Info, "Bookmarked")
+                                .with_detail(stamp.clone())
+                                .with_auto_dismiss_ms(2400),
+                        ));
+                        last_action.set(format!("Bookmarked cue at {stamp}"));
+                    }) />
+            }
+            .into_any(),
+            "time" => view! {
+                <PlayerTimeDisplay current_time=current_time duration=duration />
+            }
+            .into_any(),
+            "captions" => view! {
+                <PlayerControlButton
+                    label="Subtitles"
+                    shortcut="C"
+                    active=captions_on
+                    icon=|| player_icon("M4 6h16v12H4zM8 11h3m2 0h3M8 14h5")
+                    on_press=Callback::new(move |_| {
+                        let next = !captions_on.get_untracked();
+                        captions_on.set(next);
+                        last_action.set(if next { "Subtitles enabled".into() } else { "Subtitles hidden".into() });
+                    }) />
+            }
+            .into_any(),
+            "pip" => view! {
+                <PlayerControlButton
+                    label="Picture in picture"
+                    shortcut="P"
+                    active=pip_on
+                    icon=|| player_icon("M3 5h18v14H3zM12 11h7v6h-7z")
+                    on_press=Callback::new(move |_| {
+                        let next = !pip_on.get_untracked();
+                        pip_on.set(next);
+                        last_action.set(if next { "PiP active".into() } else { "PiP closed".into() });
+                    }) />
+            }
+            .into_any(),
+            "fullscreen" => view! {
+                <PlayerControlButton
+                    label="Fullscreen"
+                    shortcut="F"
+                    active=fullscreen
+                    icon=|| player_icon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")
+                    on_press=Callback::new(move |_| fullscreen.update(|fs| *fs = !*fs)) />
+            }
+            .into_any(),
+            "speed" => view! {
+                <PlayerControlButton
+                    label="Cycle playback speed"
+                    tooltip="Playback speed"
+                    on_press=Callback::new(move |_| {
+                        let next = match speed.get_untracked() {
+                            r if r < 0.75 => 1.0,
+                            r if r < 1.25 => 1.25,
+                            r if r < 1.5 => 1.5,
+                            r if r < 2.0 => 2.0,
+                            _ => 0.75,
+                        };
+                        speed.set(next);
+                        push_feedback(PlayerFeedbackEvent::Speed(next), format!("Speed {next}×"));
+                    })>
+                    {move || format!("{}×", speed.get())}
+                </PlayerControlButton>
+            }
+            .into_any(),
+            "quality" => view! {
+                <PlayerControlButton
+                    label="Cycle quality"
+                    tooltip="Quality"
+                    on_press=Callback::new(move |_| {
+                        let next = match quality.get_untracked().as_str() {
+                            "2160p" => "1080p",
+                            "1080p" => "720p",
+                            _ => "2160p",
+                        };
+                        quality.set(next.to_owned());
+                        last_action.set(format!("Quality switched to {next}"));
+                    })>
+                    {move || quality.get()}
+                </PlayerControlButton>
+            }
+            .into_any(),
+            "loop" => view! {
+                <PlayerControlButton
+                    label="Loop playback"
+                    active=loop_playback
+                    icon=|| player_icon("M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3")
+                    on_press=Callback::new(move |_| {
+                        let next = !loop_playback.get_untracked();
+                        loop_playback.set(next);
+                        last_action.set(if next { "Loop enabled".into() } else { "Loop disabled".into() });
+                    }) />
+            }
+            .into_any(),
+            "theater" => view! {
+                <PlayerControlButton
+                    label="Theater mode"
+                    shortcut="T"
+                    active=theater_on
+                    icon=|| player_icon("M3 6h18v12H3z")
+                    on_press=Callback::new(move |_| {
+                        let next = !theater_on.get_untracked();
+                        theater_on.set(next);
+                        last_action.set(if next { "Theater mode on".into() } else { "Theater mode off".into() });
+                    }) />
+            }
+            .into_any(),
+            "snapshot" => view! {
+                <PlayerControlButton
+                    label="Frame snapshot"
+                    shortcut="K"
+                    icon=|| player_icon("M4 7h3l2-2h6l2 2h3v12H4zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z")
+                    on_press=Callback::new(move |_| {
+                        push_feedback(
+                            PlayerFeedbackEvent::Custom {
+                                label: "Snapshot saved".into(),
+                                detail: Some(format_player_time(current_time.get_untracked())),
+                            },
+                            "Captured frame snapshot".into(),
+                        );
+                    }) />
+            }
+            .into_any(),
+            _ => ().into_any(),
+        }
+    };
+
+    let show_pill = Signal::derive(move || {
+        let t = current_time.get();
+        force_pill.get() || t < 35.0 || t >= 250.0
+    });
+    let pill_label = Signal::derive(move || {
+        if current_time.get() >= 250.0 {
+            "Next chapter".to_owned()
+        } else {
+            "Skip intro".to_owned()
+        }
+    });
+    let pill_detail = Signal::derive(move || {
+        if current_time.get() >= 250.0 {
+            Some("4:45".to_owned())
+        } else {
+            Some("0:35".to_owned())
+        }
+    });
+
+    let segments_sig = RwSignal::new(segments);
+    let buffered_sig = RwSignal::new(buffered);
+
+    view! {
+        <div class="demo-example-stack">
+            <Section title="Interactive media player"
+                description="Segmented chapters, buffered ranges, hover preview with thumbnail and caption, buffering thumb morph, collapsible volume, settings popover, hotkey feedback, and synchronized subtitle offset.">
+                <div class="demo-player-toolbar">
+                    <div class="demo-check-options">
+                        <Checkbox label="Controls visible" checked=controls_visible
+                            on_change=Callback::new(move |checked| controls_visible.set(checked)) />
+                        <Checkbox label="Transparent control dock" checked=frameless_dock
+                            on_change=Callback::new(move |checked| frameless_dock.set(checked)) />
+                        <Checkbox label="Transcript sidebar" checked=sidebar_open
+                            on_change=Callback::new(move |checked| sidebar_open.set(checked)) />
+                        <Checkbox label="Simulate buffering" checked=buffering
+                            on_change=Callback::new(move |checked| buffering.set(checked)) />
+                        <Checkbox label="Multi-quality stream (2+)" checked=multi_quality
+                            on_change=Callback::new(move |checked| multi_quality.set(checked)) />
+                        <Checkbox label="Pin action pill" checked=force_pill
+                            on_change=Callback::new(move |checked| force_pill.set(checked)) />
+                    </div>
+                    <div class="ak-cluster">
+                        <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                            on_press=Callback::new(move |_| trigger_capture(true))>"Capture (success)"</Button>
+                        <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                            on_press=Callback::new(move |_| trigger_capture(false))>"Capture (error)"</Button>
+                        <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                            on_press=Callback::new(move |_| {
+                                let next = !playing.get_untracked();
+                                playing.set(next);
+                                push_feedback(
+                                    if next { PlayerFeedbackEvent::Play } else { PlayerFeedbackEvent::Pause },
+                                    if next { "Playback resumed".into() } else { "Playback paused".into() },
+                                );
+                            })>"Pulse Play/Pause"</Button>
+                        <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                            on_press=Callback::new(move |_| {
+                                let next = (current_time.get_untracked() - 10.0).clamp(0.0, duration);
+                                current_time.set(next);
+                                push_feedback(
+                                    PlayerFeedbackEvent::Seek(-10.0),
+                                    format!("Seeked backward to {}", format_player_time(next)),
+                                );
+                            })>"Seek −10s"</Button>
+                        <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                            on_press=Callback::new(move |_| {
+                                let next = (current_time.get_untracked() + 10.0).clamp(0.0, duration);
+                                current_time.set(next);
+                                push_feedback(
+                                    PlayerFeedbackEvent::Seek(10.0),
+                                    format!("Seeked forward to {}", format_player_time(next)),
+                                );
+                            })>"Seek +10s"</Button>
+                        <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                            on_press=Callback::new(move |_| {
+                                let next = if volume.get_untracked() > 0.8 { 0.45 } else { 0.9 };
+                                volume.set(next);
+                                muted.set(false);
+                                push_feedback(
+                                    PlayerFeedbackEvent::Volume(next, false),
+                                    format!("Volume set to {}%", (next * 100.0).round() as u32),
+                                );
+                            })>"Pulse Volume"</Button>
+                    </div>
+                </div>
+
+                <PlayerLayout
+                    sidebar_open=sidebar_open
+                    sidebar=move || view! {
+                        <PlayerCueSidebar
+                            title="Transcript"
+                            open=sidebar_open
+                            cues=cues_sig
+                            active_key=active_cue_key
+                            row_actions=cue_row_actions
+                            on_select=Callback::new(move |cue: PlayerCueItem| {
+                                current_time.set(cue.start);
+                                last_action.set(format!("Jumped to cue at {}", format_player_time(cue.start)));
+                            })
+                            on_row_action=Callback::new(move |(cue_key, act_key): (String, String)| {
+                                if let Some(cue) = cues_sig.with_untracked(|list| list.iter().find(|c| c.key == cue_key).cloned()) {
+                                    if act_key == "replay" {
+                                        current_time.set(cue.start);
+                                        playing.set(true);
+                                        last_action.set(format!("Replaying cue at {}", format_player_time(cue.start)));
+                                    } else {
+                                        let id = toast_seq.get_untracked() + 1;
+                                        toast_seq.set(id);
+                                        toast_state.set(Some(
+                                            PlayerToastState::new(id, PlayerToastStatus::Info, "Bookmarked")
+                                                .with_detail(format_player_time(cue.start))
+                                                .with_auto_dismiss_ms(2400),
+                                        ));
+                                        last_action.set(format!("Bookmarked cue at {}", format_player_time(cue.start)));
+                                    }
+                                }
+                            })
+                            on_close=Callback::new(move |_| sidebar_open.set(false)) />
+                    }>
+                <MediaPlayer
+                    label="Sample documentary player"
+                    controls_visible=controls_visible
+                    frameless_dock=frameless_dock
+                    fullscreen=fullscreen
+                    on_fullscreen_change=Callback::new(move |active| {
+                        fullscreen.set(active);
+                        last_action.set(if active {
+                            "Entered fullscreen".into()
+                        } else {
+                            "Exited fullscreen".into()
+                        });
+                    })
+                    pip=pip_on
+                    on_pip_change=Callback::new(move |active| {
+                        pip_on.set(active);
+                        last_action.set(if active {
+                            "Picture-in-Picture active".into()
+                        } else {
+                            "Returned from Picture-in-Picture".into()
+                        });
+                    })
+                    seek_step=5.0
+                    hold_speed=2.0
+                    on_surface_click=Callback::new(move |_| {
+                        let next = !playing.get_untracked();
+                        playing.set(next);
+                        push_feedback(
+                            if next { PlayerFeedbackEvent::Play } else { PlayerFeedbackEvent::Pause },
+                            if next { "Playing".into() } else { "Paused".into() },
+                        );
+                    })
+                    on_surface_seek=Callback::new(move |delta: f64| {
+                        let next = (current_time.get_untracked() + delta).clamp(0.0, duration);
+                        current_time.set(next);
+                        last_action.set(format!("Seeked to {}", format_player_time(next)));
+                    })
+                    on_hold_speed=Callback::new(move |active| {
+                        if active {
+                            if saved_speed.get_untracked().is_none() {
+                                saved_speed.set(Some(speed.get_untracked()));
+                            }
+                            speed.set(2.0);
+                            last_action.set("Holding 2× speed".into());
+                        } else if let Some(prev) = saved_speed.get_untracked() {
+                            saved_speed.set(None);
+                            speed.set(prev);
+                            last_action.set(format!("Restored {prev}× speed"));
+                        }
+                    })
+                    subtitles=move || view! {
+                        {move || captions_on.get().then(|| view! {
+                            <span class="demo-player-subtitle">
+                                {move || scene_caption(current_time.get())}
+                            </span>
+                        })}
+                    }
+                    feedback=move || view! { <PlayerFeedback state=feedback /> }
+                    toast=move || view! {
+                        <PlayerToast
+                            state=toast_state
+                            on_dismiss=Callback::new(move |_| toast_state.set(None)) />
+                    }
+                    modal=move || view! {
+                        <PlayerInfoModal
+                            open=stream_info_open
+                            title="Stream info"
+                            subtitle="Sample documentary stream"
+                            on_close=Callback::new(move |_| stream_info_open.set(false))>
+                            <dl class="demo-stream-stats">
+                                <div><dt>"Video codec"</dt><dd>"AV1 (av01.0.08M.10)"</dd></div>
+                                <div><dt>"Resolution"</dt><dd>{move || format!("{} · 60 fps", quality.get())}</dd></div>
+                                <div><dt>"Audio"</dt><dd>"Opus · 48 kHz · Stereo"</dd></div>
+                                <div><dt>"Playback rate"</dt><dd>{move || format!("{}×", speed.get())}</dd></div>
+                                <div><dt>"Position"</dt><dd>{move || format!("{} / {}", format_player_time(current_time.get()), format_player_time(duration))}</dd></div>
+                                <div><dt>"Buffered"</dt><dd>"2 ranges (0:00–2:22, 2:45–3:52)"</dd></div>
+                            </dl>
+                        </PlayerInfoModal>
+                    }
+                    action_pill=move || view! {
+                        <PlayerActionPill
+                            label=pill_label
+                            detail=pill_detail
+                            shortcut="S"
+                            visible=show_pill
+                            icon=|| player_icon("M5 5l8 7-8 7zM15 5v14")
+                            on_press=Callback::new(move |_| {
+                                let target = if current_time.get_untracked() >= 250.0 { 0.0 } else { 35.0 };
+                                current_time.set(target);
+                                last_action.set(format!("Jumped to {}", format_player_time(target)));
+                            }) />
+                    }
+                    controls=move || view! {
+                        <PlayerTimeline
+                            current_time=current_time
+                            duration=duration
+                            segments=segments_sig
+                            buffered=buffered_sig
+                            buffering=buffering
+                            preview=preview
+                            preview_thumbnail=move || view! {
+                                {move || {
+                                    let t = hover_time.get().unwrap_or_else(|| current_time.get());
+                                    let (_, color, path) = scene_palette(t);
+                                    view! {
+                                        <svg class="demo-thumb-svg" viewBox="0 0 180 100" preserveAspectRatio="xMidYMid slice">
+                                            <rect width="180" height="100" fill="var(--ak-bg)" />
+                                            <circle cx="138" cy="26" r="12" fill=color opacity="0.28" />
+                                            <path d=path fill=color opacity="0.45" stroke=color stroke-width="1.5" />
+                                        </svg>
+                                    }
+                                }}
+                            }
+                            on_seek=Callback::new(move |time| {
+                                current_time.set(time);
+                                last_action.set(format!("Scrubbed to {}", format_player_time(time)));
+                            })
+                            on_hover=Callback::new(move |time| hover_time.set(time)) />
+
+                        <PlayerControlBar
+                            left=move || view! {
+                                {move || {
+                                    let ids = bar_layout.read().left.clone();
+                                    ids.into_iter().map(|id| render_bar_item(&id)).collect_view()
+                                }}
+                            }
+                            right=move || view! {
+                                {move || {
+                                    let ids = bar_layout.read().right.clone();
+                                    ids.into_iter().map(|id| render_bar_item(&id)).collect_view()
+                                }}
+                                <PlayerControlSeparator />
+                                <PlayerControlButton
+                                    label="Settings"
+                                    shortcut="G"
+                                    active=settings_open
+                                    settings_trigger=true
+                                    icon=|| player_icon("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z")
+                                    on_press=Callback::new(move |_| settings_open.update(|open| *open = !*open)) />
+
+                                <PlayerSettingsPopover
+                                    open=settings_open
+                                    on_close=Callback::new(move |_| settings_open.set(false))
+                                    speed=speed
+                                    on_speed_change=Callback::new(move |rate| {
+                                        speed.set(rate);
+                                        push_feedback(
+                                            PlayerFeedbackEvent::Speed(rate),
+                                            format!("Playback speed set to {rate}×"),
+                                        );
+                                    })
+                                    qualities=qualities
+                                    quality=quality
+                                    on_quality_change=Callback::new(move |next: String| {
+                                        quality.set(next.clone());
+                                        last_action.set(format!("Quality switched to {next}"));
+                                    })
+                                    toggles=toggles
+                                    on_toggle=Callback::new(move |(key, checked): (String, bool)| {
+                                        match key.as_str() {
+                                            "captions" => captions_on.set(checked),
+                                            "loop" => loop_playback.set(checked),
+                                            "pip" => pip_on.set(checked),
+                                            "theater" => theater_on.set(checked),
+                                            "advance" => auto_advance.set(checked),
+                                            _ => {}
+                                        }
+                                        last_action.set(format!("{key}: {}", if checked { "on" } else { "off" }));
+                                    })
+                                    actions=actions_sig
+                                    on_action=Callback::new(move |key: String| {
+                                        match key.as_str() {
+                                            "reset-speed" => {
+                                                speed.set(1.0);
+                                                push_feedback(PlayerFeedbackEvent::Speed(1.0), "Speed reset to 1×".into());
+                                            }
+                                            "snapshot" => {
+                                                push_feedback(
+                                                    PlayerFeedbackEvent::Custom {
+                                                        label: "Snapshot saved".into(),
+                                                        detail: Some(format_player_time(current_time.get_untracked())),
+                                                    },
+                                                    "Captured frame snapshot".into(),
+                                                );
+                                            }
+                                            _ => {
+                                                stream_info_open.set(true);
+                                                last_action.set("Opened stream info modal".into());
+                                            }
+                                        }
+                                        settings_open.set(false);
+                                    }) />
+                            } />
+                    }>
+                    <div class="demo-player-stage">
+                        {move || {
+                            let t = current_time.get();
+                            let (chapter, color, path) = scene_palette(t);
+                            view! {
+                                <svg class="demo-stage-art" viewBox="0 0 180 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                                    <rect width="180" height="100" fill="var(--ak-bg)" />
+                                    <circle cx="140" cy="24" r="14" fill=color opacity="0.2" />
+                                    <path d=path fill=color opacity="0.28" stroke=color stroke-width="1" />
+                                </svg>
+                                <div class="demo-stage-paused"
+                                    data-visible=move || (!playing.get() && controls_visible.get()).then_some("")
+                                    aria-hidden=move || (playing.get() || !controls_visible.get()).then_some("true")>
+                                    <span>"Paused"</span>
+                                    <span aria-hidden="true">"·"</span>
+                                    <span>{chapter}</span>
+                                </div>
+                            }
+                        }}
+                    </div>
+                </MediaPlayer>
+                </PlayerLayout>
+
+                <p class="demo-player-status">{move || last_action.get()}</p>
+            </Section>
+
+            <Section>
+                <PlayerBarCustomizer
+                    items=customizer_items
+                    layout=bar_layout
+                    default_layout=default_layout
+                    on_change=Callback::new(move |next| bar_layout.set(next)) />
+            </Section>
+        </div>
+    }
+}

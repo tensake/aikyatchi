@@ -256,3 +256,67 @@ Use the spinner for work with an unknown completion percentage. A named, indeter
 A `SpinnerStep` targets an absolute fraction of a revolution from 0 to 1. The second and third arguments to `SpinnerStep::new` are travel and pause times in milliseconds. Set `easing` on individual steps. Targets are clamped to forward progress within the revolution. A partial timeline completes the remaining turn smoothly before it repeats. To spin continuously, use one step to 1.0 with zero pause and `SpinnerEasing::Linear`.
 
 The `paused` prop takes a boolean or signal and holds the current arc position. Provide a pause control if a spinner may run alongside other interactive content for a sustained period. The arc stays visible and static under reduced motion. Use [CSS tokens](themes.md#progress-and-loading-tokens) for size and colors.
+
+
+## Media player
+
+Aikyatchi provides a composable, domain-agnostic media player suite styled with the active theme's surface, border, and accent tokens.
+
+### Container and overlay slots
+
+`MediaPlayer` wraps your media element (`children`) with optional slots for `subtitles`, `controls`, `feedback`, and `action_pill`. Set `controls_visible` to a reactive boolean signal to animate the bottom dock in and out; the browser module measures the dock height and shifts the subtitle and action pill slots downward/upward in sync using GPU-accelerated `transform` transitions.
+
+```rust
+view! {
+    <MediaPlayer controls_visible=controls_visible
+        subtitles=move || view! { <span>"Current subtitle line"</span> }
+        feedback=move || view! { <PlayerFeedback state=feedback_state /> }
+        action_pill=move || view! {
+            <PlayerActionPill label="Skip intro" shortcut="S" visible=show_skip
+                on_press=Callback::new(move |_| skip_intro()) />
+        }
+        controls=move || view! {
+            <PlayerTimeline current_time=time duration=duration
+                segments=segments buffered=buffered buffering=buffering
+                preview=preview on_seek=on_seek on_hover=on_hover />
+            <PlayerControlBar left=left_controls right=right_controls />
+        }>
+        <video src="/media/sample.mp4" />
+    </MediaPlayer>
+}
+```
+
+### Segmented timeline
+
+`PlayerTimeline` accepts `current_time`, `duration`, optional `segments: Signal<Vec<TimelineSegment>>`, `buffered: Signal<Vec<BufferedRange>>`, `buffering: Signal<bool>`, and `preview: Option<Signal<Option<TimelinePreview>>>` (or a custom `preview_thumbnail` view slot).
+
+- Chapters are rendered as separated segments with proportional widths; any uncovered span is filled automatically. Set `TimelineSegment::with_marked(true)` for subtle secondary theme tinting (e.g. intro or outro sections).
+- Buffered ranges are clipped and rendered inside each segment.
+- Hovering a segment thickens that specific segment slightly and positions the floating hover preview popover clamped to the track bounds.
+- Setting `buffering=true` smoothly morphs the playhead thumb into a rotating loading ring directly on the track.
+
+### Control bar, collapsible volume, and settings popover
+
+- `PlayerControlBar` arranges `left` and `right` regions in a single row, composed with `PlayerControlGroup`, `PlayerControlSeparator`, `PlayerControlButton`, `PlayerActionButton` (stateful `Idle` / `Pending` / `Success` / `Error` micro-animations for async capture/sync actions), and `PlayerTimeDisplay` (click to toggle between elapsed and remaining time). When the player narrows, overflowing secondary buttons automatically move into the Settings popover's `"More controls"` section while preserving their live state and the user's customized order.
+- `PlayerVolumeControl` pairs a dynamic mute button with a slider tray that expands smoothly on hover or focus, collapses when idle, and supports mouse-wheel volume adjustment in 5% increments (preventing page scroll while hovered).
+- `PlayerSettingsPopover` anchors above the control bar with speed selection (`speeds`, `speed`, `on_speed_change`), toggle switches (`toggles`, `on_toggle`), action items (`actions`, `on_action`), automatic overflow controls, and an optional quality/resolution selector (`qualities`, `quality`, `on_quality_change`) that only renders when two or more quality options are provided. Mark the toggle button with `settings_trigger=true` so outside clicks close the popover cleanly.
+
+### Action feedback, floating action pill, corner toast, gestures, PiP, and info modal
+
+- `PlayerFeedback` renders brief, non-interactive overlay pulses (`Play`, `Pause`, `Seek(f64)`, `Volume(f64, bool)`, `Speed(f64)`, or `Custom`) intended for keyboard shortcuts and indirect gestures. Increment `PlayerFeedbackState.id` to replay the animation on repeated actions; hovering a custom notice pauses auto-dismiss.
+- `PlayerToast` (`PlayerToastState`, `PlayerToastStatus`, `PlayerToastAction`) renders a non-intrusive top-right status toast in `MediaPlayer`'s `toast` slot that morphs smoothly in place from `Pending` to `Success`/`Error`, pauses auto-dismiss on hover, and never blocks pointer events on the rest of the video.
+- `PlayerActionPill` renders an animated floating pill button positioned on the bottom-left above the control dock by default (configurable via `MediaPlayer`'s `pill_align: PlayerPillAlign`).
+- `PlayerInfoModal` renders a persistent informational modal inside `MediaPlayer`'s `modal` slot that remains open until explicitly dismissed via its close button, backdrop click, or `Escape`.
+- `MediaPlayer` supports `frameless_dock` (removes the solid dock background, border, and shadow while keeping icons, time, and timeline legible over light and dark frames), automatic cursor hiding when `controls_visible` is false, `on_fullscreen_change`, `pip` / `on_pip_change`, and unified media surface gestures (`on_surface_click`, `on_surface_seek`, `on_hold_speed`).
+
+### Visual drag-and-drop player bar customizer and extensible controls
+
+- `PlayerCustomControl` (`PlayerControlKind`: `Action`, `Toggle`, `Stateful`) lets host apps register custom controls once with `id`, `label`, `icon`, `shortcut`, `priority`, and `default_zone`, then derive both the default `PlayerBarLayout::from_controls(&controls)` and `PlayerBarCustomizer` items (`to_bar_item`).
+- `PlayerBarCustomizer` renders a live mock preview of the control bar alongside four drag-and-drop zones (`LeftBar`, `RightBar`, `SettingsPopover`, `Hidden`). Supply `items: Vec<PlayerBarControlItem>`, `layout: Signal<PlayerBarLayout>`, optional `default_layout` (enabling the reset button), and `on_change: Callback<PlayerBarLayout>`. The browser module handles pointer drag-and-drop with a floating ghost, live drop indicators, and FLIP reorder animations while keeping keyboard move controls available on every chip.
+
+### Collapsible cue / transcript sidebar
+
+Wrap `MediaPlayer` in `PlayerLayout` and supply a `PlayerCueSidebar` in its `sidebar` slot (`sidebar_open` controls the smooth horizontal collapse/expand transition, stacking below on narrow viewports).
+
+- `PlayerCueSidebar` accepts `title`, `open`, `cues: Signal<Vec<PlayerCueItem>>`, optional `active_key: Signal<Option<String>>`, optional `row_actions: Signal<Vec<PlayerCueAction>>`, `on_select`, `on_row_action`, and `on_close`.
+- The header shows a live item count badge; rows highlight the active cue, smoothly auto-scroll within the sidebar list when the active cue changes, and reveal compact inline per-row action buttons on hover, focus, or active state.
