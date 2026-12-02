@@ -43,7 +43,7 @@ Install the WebAssembly target and the `wasm-bindgen-cli` version recorded in [C
 rustup target add wasm32-unknown-unknown
 cargo install --locked wasm-bindgen-cli --version 0.2.130
 ./demo/build.sh
-python3 -m http.server 8080 --bind 127.0.0.1 --directory demo/dist
+npx --yes serve demo/dist --listen tcp://127.0.0.1:8080
 ```
 
 Open [the local demo](http://127.0.0.1:8080/). The left rail links to each component group. Use `./demo/build.sh --debug` for shorter build times during development.

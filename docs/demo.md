@@ -8,10 +8,10 @@ The demo is a standalone Leptos CSR crate in this workspace. It uses the same ex
 rustup target add wasm32-unknown-unknown
 cargo install --locked wasm-bindgen-cli --version 0.2.130
 ./demo/build.sh --debug
-python3 -m http.server 8080 --bind 127.0.0.1 --directory demo/dist
+npx --yes serve demo/dist --listen tcp://127.0.0.1:8080
 ```
 
-Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). For optimized static output, run `./demo/build.sh` without `--debug`. Serve the contents of `demo/dist` from any static HTTP host. Serve `.wasm` with the `application/wasm` MIME type. The routes use URL fragments and assets use relative paths, so a subdirectory deployment needs no rewrite rules.
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). For optimized static output, run `./demo/build.sh` without `--debug`. A static host should serve `.wasm` with the `application/wasm` MIME type and support byte-range requests for audio seeking. The routes use URL fragments and assets use relative paths, so a subdirectory deployment needs no rewrite rules.
 
 The WebAssembly binary and CLI must use the same `wasm-bindgen` version from the workspace lockfile. You can set `WASM_BINDGEN` to the path of a matching binary. The script respects Cargo's configured target directory.
 
@@ -27,5 +27,7 @@ The WebAssembly binary and CLI must use the same `wasm-bindgen` version from the
 | `#primitives` | Try text and icon buttons, click or drag the segmented picker, adjust progress, and compare or pause the two spinner timelines. Try the checkboxes and volume slider with the keyboard. | [Primitives](../demo/src/examples.rs) |
 | `#player` | Play or scrub the bundled 4:45 sample video. Use Skip intro before 0:35, then seek backward to show it again. Try Space, J, L, M, and P for playback, seeking, volume, and Picture-in-Picture. Keep the player idle for five seconds while playing to see the dock hide. Try editing playback speed, using the sample quality list, triggering a card notification, or moving controls in the customizer. | [Media player](../demo/src/examples.rs) |
 | `#themes` | Switch to a light palette, revisit the charts, and reload to see the stored selection. | [Themes and demo shell](../demo/src/main.rs) |
+
+Below the video examples on `#player`, choose any of the six bundled instrumental tracks from the playlist. Shuffle updates the visible playback order. Seek, skip between tracks, toggle queue repeat, and use the mute button or volume slider. The playhead shows a buffering ring if audio playback has to wait for data. Check **Simulate buffering** to preview the ring at any time.
 
 The demo uses sample learning activity. Theme selection is stored in browser local storage.

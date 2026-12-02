@@ -1,10 +1,12 @@
 mod controls;
 mod customizer;
+mod music;
 mod sidebar;
 mod timeline;
 
 pub use controls::*;
 pub use customizer::*;
+pub use music::*;
 pub use sidebar::*;
 pub use timeline::*;
 

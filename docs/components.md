@@ -93,6 +93,8 @@ view! {
 
 `NavList` is the vertical pill variant. `UnderlineNav` is horizontal and accommodates wrapped items. Both accept `items`, `current`, a landmark `label`, and optional `motion`. A `NavItem` contains `key`, `label`, and `href`. Use `with_icon(fn() -> AnyView)` for decorative icons. Set `current` to the route's matching key to mark the anchor as the current page. `NavList` accepts `persistent_highlight`, which defaults to true and accepts a boolean or signal. Set it to false to hide the fixed background while the moving pill is elsewhere. The active label retains its accent and current-page semantics.
 
+`NavActionList` uses the same vertical pill for button actions such as choosing a track. Pass a group `label` and render `NavActionItem` children with a `label`, a reactive `current` flag, an `on_press` callback, and an optional `icon` slot. The pill follows the current action while hovered and keyboard-focused rows receive their own highlight. Use stable keys when rendering a reorderable list.
+
 `NavMotion` defaults to hover following, 125 ms entry, and 180 ms movement. Set `follow_hover: false` for focus and selection tracking only. Native anchors handle modified clicks, deep links, and full-page navigation. Keep the landmark mounted across in-page route changes for a continuous transition. Full-page navigation starts a new indicator on the destination page.
 
 ## Tables
@@ -293,7 +295,7 @@ view! {
 
 - Chapters are rendered as separated segments with proportional widths; any uncovered span is filled automatically. Set `TimelineSegment::with_marked(true)` for subtle secondary theme tinting (e.g. intro or outro sections).
 - Buffered ranges are clipped and rendered inside each segment.
-- Hovering a segment thickens that specific segment slightly and positions the floating hover preview popover clamped to the track bounds.
+- Hovering a segment thickens that specific segment slightly and positions the floating hover preview popover clamped to the track bounds. Set `show_hover_preview=false` to hide the popover while keeping seeking and any `on_hover` callback available.
 - Setting `buffering=true` smoothly morphs the playhead thumb into a rotating loading ring directly on the track.
 
 ### Control bar, collapsible volume, and settings popover
@@ -301,6 +303,12 @@ view! {
 - `PlayerControlBar` arranges `left` and `right` regions in a single row, composed with `PlayerControlGroup`, `PlayerControlSeparator`, `PlayerControlButton`, `PlayerActionButton` (stateful `Idle` / `Pending` / `Success` / `Error` micro-animations for async capture/sync actions), and `PlayerTimeDisplay` (click to toggle between elapsed and remaining time). When the player narrows, overflowing secondary buttons automatically move into the Settings popover's `"More controls"` section while preserving their live state and the user's customized order.
 - `PlayerVolumeControl` pairs a dynamic mute button with a slider tray that expands smoothly on hover or focus, collapses when idle, and supports mouse-wheel volume adjustment in 5% increments (preventing page scroll while hovered).
 - `PlayerSettingsPopover` expands upward from the control bar. The playback speed arrows move to the next 0.25× step in the chosen direction. As an example, down from 2.2× lands at 2×. The editable number preserves custom rates, and both inputs clamp to 0.05×–10× by default. Pass `speed_options=PlayerSpeedOptions { min, max, step }` to customize the bounds and increment. The host applies rates through `on_speed_change` and can account for the media engine’s supported range. An empty `speeds` list hides the speed control. The quality list appears with two or more choices and shares the navigation list's animated hover and focus highlight. The selected quality shows a checkmark. Mark the toggle button with `settings_trigger=true` and pass its open signal as `active`.
+
+### Music playback controls
+
+`MusicPlayerControls` combines the shared seek timeline, buffering ring, time display, and volume slider with play/pause, previous/next, shuffle, and repeat controls. Supply signals for `track_title`, `current_time`, `duration` (seconds), `playing`, and `volume` (0–1). The optional `buffered`, `buffering`, `muted`, `shuffle`, and `repeat` signals default to empty or false.
+
+The host owns the audio element and queue. Wire media events to the signals, and supply `on_play_toggle`, `on_previous`, `on_next`, `on_shuffle_toggle`, `on_repeat_toggle`, `on_seek`, `on_volume_change`, and `on_mute_toggle` to handle user input. Keep the controls mounted and reset `current_time` and `buffered` when the track changes so the timeline animates back to the start. A duration of zero disables seeking until metadata is available. See the [music demo](../demo/src/music.rs) for a native audio element and queue.
 
 ### Action feedback, notifications, gestures, and Picture-in-Picture
 

@@ -1748,6 +1748,7 @@ pub fn Player() -> impl IntoView {
                     default_layout=default_layout
                     on_change=Callback::new(move |next| bar_layout.set(next)) />
             </Section>
+            <crate::music::MusicDemo />
         </div>
     }
 }

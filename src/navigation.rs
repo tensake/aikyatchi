@@ -1,4 +1,4 @@
-use leptos::prelude::*;
+use leptos::{ev::MouseEvent, html, prelude::*};
 
 #[derive(Clone)]
 pub struct NavItem {
@@ -85,6 +85,50 @@ pub fn UnderlineNav(
     )
 }
 
+/// A vertical action list that uses the same moving pill as NavList.
+/// Supply NavActionItem children and mark the active item as current.
+#[component]
+pub fn NavActionList(
+    children: Children,
+    #[prop(into)] label: String,
+    #[prop(optional, into)] class: String,
+) -> impl IntoView {
+    navigation_list(
+        children(),
+        label,
+        NavMotion {
+            follow_hover: false,
+            ..NavMotion::default()
+        },
+        class,
+        "pill",
+        true.into(),
+        true,
+    )
+}
+
+/// A native button for activating an item in a NavActionList.
+#[component]
+pub fn NavActionItem(
+    #[prop(into)] label: String,
+    #[prop(into)] current: Signal<bool>,
+    #[prop(optional, into)] icon: Option<ViewFn>,
+    on_press: Callback<MouseEvent>,
+) -> impl IntoView {
+    view! {
+        <li>
+            <button type="button" data-ak-nav-item=""
+                aria-current=move || current.get().then_some("true")
+                on:click=move |event| on_press.run(event)>
+                {icon.map(|icon| view! {
+                    <span class="ak-nav-icon" aria-hidden="true">{icon.run()}</span>
+                })}
+                <span>{label}</span>
+            </button>
+        </li>
+    }
+}
+
 fn navigation(
     items: Vec<NavItem>,
     current: Signal<String>,
@@ -110,13 +154,39 @@ fn navigation(
             }
         })
         .collect_view();
-    view! {
-        <nav aria-label=label class=format!("ak-nav {class}") data-ak-nav=variant
-            data-follow-hover=motion.follow_hover.to_string()
-            data-no-persistent-highlight=move || (!persistent_highlight.get()).then_some("")
-            style:--ak-nav-enter=format!("{}ms", motion.entry_ms)
-            style:--ak-nav-duration=format!("{}ms", motion.transition_ms)>
-            <ul>{items}</ul>
-        </nav>
-    }
+    navigation_list(
+        items,
+        label,
+        motion,
+        class,
+        variant,
+        persistent_highlight,
+        false,
+    )
+}
+
+fn navigation_list(
+    items: impl IntoView,
+    label: String,
+    motion: NavMotion,
+    class: String,
+    variant: &'static str,
+    persistent_highlight: Signal<bool>,
+    actions: bool,
+) -> impl IntoView {
+    html::custom(if actions { "div" } else { "nav" })
+        .attr("role", actions.then_some("group"))
+        .attr("aria-label", label)
+        .attr("class", format!("ak-nav {class}"))
+        .attr("data-ak-nav", variant)
+        .attr("data-ak-nav-actions", actions.then_some(""))
+        .attr("data-follow-hover", motion.follow_hover.to_string())
+        .attr("data-no-persistent-highlight", move || {
+            (!persistent_highlight.get()).then_some("")
+        })
+        .style(format!(
+            "--ak-nav-enter:{}ms;--ak-nav-duration:{}ms",
+            motion.entry_ms, motion.transition_ms
+        ))
+        .child(view! { <ul role="list">{items}</ul> })
 }

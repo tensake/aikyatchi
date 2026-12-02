@@ -1,4 +1,5 @@
 mod examples;
+mod music;
 
 use aikyatchi::*;
 use leptos::prelude::*;

@@ -559,6 +559,7 @@ function pickerDrag(nav, itemAt, preview, events) {
 function enhanceNav(nav) {
   const underline = nav.dataset.akNav === "underline";
   const picker = nav.dataset.akNav === "picker";
+  const actions = nav.hasAttribute("data-ak-nav-actions");
   const itemSelector = "[data-ak-nav-item]";
   const items = () => Array.from(nav.querySelectorAll(picker
     ? `:scope > ${itemSelector}` : `:scope > ul > li > ${itemSelector}`));
@@ -574,14 +575,16 @@ function enhanceNav(nav) {
   function place() {
     const links = items();
     const current = links.find((link) => picker ? link.querySelector("input:checked")
-      : link.getAttribute("aria-current") === "page");
+      : link.getAttribute("aria-current") === (actions ? "true" : "page"));
     const target = [pointed, focused, current].find((item) => available(item) && links.includes(item));
     const hadTarget = Boolean(previous);
     const moved = target !== previous;
     previous = target;
     nav.toggleAttribute("data-ak-nav-at-current", Boolean(target && target === current));
-    nav.toggleAttribute("data-ak-nav-visible", Boolean(target));
-    if (!target) return;
+    if (!target) {
+      nav.removeAttribute("data-ak-nav-visible");
+      return;
+    }
     if (picker) nav.style.setProperty("--ak-nav-target-color", target.style.getPropertyValue("--ak-picker-color"));
     const box = target.getBoundingClientRect();
     const container = nav.getBoundingClientRect();
@@ -589,7 +592,10 @@ function enhanceNav(nav) {
     nav.style.setProperty("--ak-nav-y", `${(underline ? box.bottom : box.top) - container.top - nav.clientTop + nav.scrollTop}px`);
     nav.style.setProperty("--ak-nav-w", `${box.width}px`);
     nav.style.setProperty("--ak-nav-h", `${box.height}px`);
+    // Commit the first position while the follower is hidden so the next move can transition.
+    if (!hadTarget && motion.matches) getComputedStyle(nav, "::before").translate;
     if (moved) nav.toggleAttribute("data-ak-nav-enter", !hadTarget);
+    nav.setAttribute("data-ak-nav-visible", "");
   }
 
   let observed = [];
@@ -638,12 +644,14 @@ function enhanceNav(nav) {
     }
   }, events);
   nav.addEventListener("pointerleave", () => { pointed = null; place(); }, events);
-  nav.addEventListener("focusin", (event) => {
-    focused = event.target.matches(":focus-visible") ? event.target.closest(itemSelector) : null;
-    if (picker && focused) pointed = null;
-    place();
-  }, events);
-  nav.addEventListener("focusout", () => { focused = null; place(); }, events);
+  if (!actions) {
+    nav.addEventListener("focusin", (event) => {
+      focused = event.target.matches(":focus-visible") ? event.target.closest(itemSelector) : null;
+      if (picker && focused) pointed = null;
+      place();
+    }, events);
+    nav.addEventListener("focusout", () => { focused = null; place(); }, events);
+  }
   nav.toggleAttribute("data-ak-enhanced", true);
   place();
   return () => {
@@ -1316,9 +1324,11 @@ function enhancePlayerTimeline(root) {
         hoverInput.dispatchEvent(new Event("input", { bubbles: true }));
       }
     }
-    root.toggleAttribute("data-preview-visible", true);
-    clampPreview(fraction);
-    requestAnimationFrame(() => clampPreview(lastFraction));
+    if (preview) {
+      root.setAttribute("data-preview-visible", "");
+      clampPreview(fraction);
+      requestAnimationFrame(() => clampPreview(lastFraction));
+    }
     return time;
   };
 

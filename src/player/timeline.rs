@@ -222,6 +222,9 @@ pub fn PlayerTimeline(
     #[prop(optional, into)] segments: Signal<Vec<TimelineSegment>>,
     #[prop(optional, into)] buffered: Signal<Vec<BufferedRange>>,
     #[prop(optional, into)] buffering: Signal<bool>,
+    /// Shows the floating time and chapter preview when pointing at the timeline.
+    #[prop(default = true)]
+    show_hover_preview: bool,
     #[prop(optional, into)] preview: Option<Signal<Option<TimelinePreview>>>,
     /// Optional custom thumbnail view rendered inside the floating hover preview popover.
     #[prop(optional, into)]
@@ -295,36 +298,38 @@ pub fn PlayerTimeline(
             data-disabled=move || disabled.get().then_some("")
             style:--ak-player-progress=move || format!("{:.6}", progress.get())>
 
-            <div class="ak-player-preview" data-ak-player-preview="" aria-hidden="true">
-                {move || active_preview.get().map(|item| {
-                    let custom_thumb = preview_thumbnail.with_value(|slot| slot.as_ref().map(|f| f.run()));
-                    let has_thumb = custom_thumb.is_some() || item.thumbnail_url.is_some();
-                    view! {
-                        <div class="ak-player-preview-card" data-has-thumb=has_thumb.then_some("")>
-                            {if let Some(node) = custom_thumb {
-                                Some(view! { <div class="ak-player-preview-thumb">{node}</div> }.into_any())
-                            } else {
-                                item.thumbnail_url.map(|url| view! {
-                                    <div class="ak-player-preview-thumb">
-                                        <img src=url alt=item.thumbnail_alt.unwrap_or_default() />
+            {show_hover_preview.then(|| view! {
+                <div class="ak-player-preview" data-ak-player-preview="" aria-hidden="true">
+                    {move || active_preview.get().map(|item| {
+                        let custom_thumb = preview_thumbnail.with_value(|slot| slot.as_ref().map(|f| f.run()));
+                        let has_thumb = custom_thumb.is_some() || item.thumbnail_url.is_some();
+                        view! {
+                            <div class="ak-player-preview-card" data-has-thumb=has_thumb.then_some("")>
+                                {if let Some(node) = custom_thumb {
+                                    Some(view! { <div class="ak-player-preview-thumb">{node}</div> }.into_any())
+                                } else {
+                                    item.thumbnail_url.map(|url| view! {
+                                        <div class="ak-player-preview-thumb">
+                                            <img src=url alt=item.thumbnail_alt.unwrap_or_default() />
+                                        </div>
+                                    }.into_any())
+                                }}
+                                <div class="ak-player-preview-body">
+                                    <div class="ak-player-preview-meta">
+                                        {item.title.map(|title| view! {
+                                            <span class="ak-player-preview-title">{title}</span>
+                                        })}
+                                        <span class="ak-player-preview-time">{format_player_time(item.time)}</span>
                                     </div>
-                                }.into_any())
-                            }}
-                            <div class="ak-player-preview-body">
-                                <div class="ak-player-preview-meta">
-                                    {item.title.map(|title| view! {
-                                        <span class="ak-player-preview-title">{title}</span>
+                                    {item.caption.map(|caption| view! {
+                                        <p class="ak-player-preview-caption">{caption}</p>
                                     })}
-                                    <span class="ak-player-preview-time">{format_player_time(item.time)}</span>
                                 </div>
-                                {item.caption.map(|caption| view! {
-                                    <p class="ak-player-preview-caption">{caption}</p>
-                                })}
                             </div>
-                        </div>
-                    }
-                })}
-            </div>
+                        }
+                    })}
+                </div>
+            })}
 
             <div class="ak-player-timeline-hit" data-ak-player-track="">
                 <input type="range" class="ak-player-timeline-input"
@@ -349,22 +354,24 @@ pub fn PlayerTimeline(
                             callback.run(value.clamp(0.0, safe_duration.get()));
                         }
                     } />
-                <input type="hidden" data-ak-player-hover-input=""
-                    on:input:capture=move |event| {
-                        let raw = event_target_value(&event);
-                        let parsed = if raw.is_empty() {
-                            None
-                        } else {
-                            raw.parse::<f64>()
-                                .ok()
-                                .filter(|v| v.is_finite())
-                                .map(|v| v.clamp(0.0, safe_duration.get()))
-                        };
-                        hover_time.set(parsed);
-                        if let Some(callback) = on_hover {
-                            callback.run(parsed);
-                        }
-                    } />
+                {(show_hover_preview || on_hover.is_some()).then(|| view! {
+                    <input type="hidden" data-ak-player-hover-input=""
+                        on:input:capture=move |event| {
+                            let raw = event_target_value(&event);
+                            let parsed = if raw.is_empty() {
+                                None
+                            } else {
+                                raw.parse::<f64>()
+                                    .ok()
+                                    .filter(|v| v.is_finite())
+                                    .map(|v| v.clamp(0.0, safe_duration.get()))
+                            };
+                            hover_time.set(parsed);
+                            if let Some(callback) = on_hover {
+                                callback.run(parsed);
+                            }
+                        } />
+                })}
 
                 <div class="ak-player-segments" data-side="before" aria-hidden="true">
                     {move || {

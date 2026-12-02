@@ -227,6 +227,29 @@ body { margin: 0; }
 }
 .demo-thumb-svg { inline-size: 100%; block-size: 100%; display: block; }
 
+.demo-music { container: demo-music / inline-size; }
+.demo-music-grid {
+  display: grid;
+  align-items: start;
+  gap: 1rem;
+}
+.demo-music-deck { min-inline-size: 0; }
+.demo-music-playlist {
+  min-inline-size: 0;
+  padding: .8rem;
+  border: 1px solid var(--ak-border);
+  border-radius: var(--ak-radius);
+  background: var(--ak-surface);
+  color: var(--ak-text);
+}
+.demo-music-playlist h3 {
+  margin: 0 .4rem .45rem;
+  font-size: .9rem;
+}
+@container demo-music (min-width: 37rem) {
+  .demo-music-grid { grid-template-columns: minmax(0, 1fr) clamp(11rem, 30cqi, 16rem); }
+}
+
 @container (max-width: 30rem) {
   .demo-player-subtitle {
     font-size: .78rem;

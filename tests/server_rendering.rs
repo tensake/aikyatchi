@@ -18,6 +18,9 @@ fn progressive_components_have_usable_server_markup() {
             <ThemeScope theme=ThemeId::CatppuccinMocha>
                 <NavList label="Report navigation" current="activity".to_owned()
                     items=vec![NavItem::new("activity", "Activity", "/reports/activity")] />
+                <NavActionList label="Playlist">
+                    <NavActionItem label="Sample track" current=true on_press=Callback::new(|_| {}) />
+                </NavActionList>
                 <LineChart label="Reading activity" points=vec![ChartPoint::new("day1", "Monday", 3.0)] />
                 <Counter value=12.5 options=CounterOptions { decimals: 1, suffix: " h".into(), ..Default::default() } />
                 <form method="post">
@@ -33,6 +36,8 @@ fn progressive_components_have_usable_server_markup() {
         "data-ak-theme=\"catppuccin-mocha\"",
         "href=\"/reports/activity\"",
         "aria-current=\"page\"",
+        "<div role=\"group\" aria-label=\"Playlist\"",
+        "type=\"button\" data-ak-nav-item=\"\" aria-current=\"true\">",
         "class=\"ak-chart-dot\"",
         "View chart data",
         "<caption class=\"ak-visually-hidden\">Reading activity</caption>",
@@ -229,4 +234,35 @@ fn media_player_components_render_on_the_server() {
     assert!(multi_block.contains("720p"));
     assert!(multi_block.contains("data-no-persistent-highlight"));
     assert!(multi_block.contains("aria-pressed=\"true\""));
+}
+
+#[test]
+fn music_controls_render_track_and_toggle_states_on_the_server() {
+    let owner = Owner::new();
+    let html = owner.with(|| {
+        let action = Callback::new(|()| {});
+        let set_number = Callback::new(|_: f64| {});
+        view! {
+            <MusicPlayerControls track_title="Sample track" current_time=12.0 duration=35.0
+                playing=true volume=0.5 shuffle=true buffering=true
+                buffered=vec![BufferedRange::new(0.0, 20.0)]
+                on_play_toggle=action on_previous=action on_next=action
+                on_shuffle_toggle=action on_repeat_toggle=action on_seek=set_number
+                on_volume_change=set_number on_mute_toggle=action />
+        }
+        .to_html()
+    });
+
+    for expected in [
+        "Sample track",
+        "aria-label=\"Pause\"",
+        "aria-label=\"Shuffle\" aria-pressed=\"true\"",
+        "aria-label=\"Repeat queue\" aria-pressed=\"false\"",
+        "aria-valuetext=\"0:12 of 0:35\"",
+        "Buffering audio",
+        "ak-player-segment-buffer",
+    ] {
+        assert!(html.contains(expected), "missing markup {expected:?}");
+    }
+    assert!(!html.contains("data-ak-player-preview"));
 }
