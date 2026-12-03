@@ -2,11 +2,19 @@
 
 Aikyatchi provides shared UI for Leptos 0.8 apps. Shinchoku renders on the server and enhances HTML in the browser. Miiru renders with WebAssembly. Check both when changing component props, style hooks, or browser behavior.
 
+## Aikyatchi style
+
+Follow the [style guide](docs/style-guide.md) in the demo and consuming apps. Use borderless `Section` and card surfaces with a distinct theme background. Write explanatory notes with `Markdown` and `[!NOTE]`. Use the shared badges, form controls, charts, tables, navigation, and other primitives where they fit. Preserve component accessibility and theme behavior when customizing them.
+
 ## Find the right component
 
 | Task | Use |
 | --- | --- |
-| Show a trend, daily deltas, or checkpoints | `LineChart`, `ColumnChart`, `ChartPoint`, `ChartAnnotation` |
+| Show a trend, daily deltas, or checkpoints | `LineChart`, `LineSeries`, `ColumnChart`, `ChartPoint`, `ChartAnnotation` and `ChartLegend` |
+| Show shares of a total | `PieChart`, `PieSlice`, `PieOptions` |
+| Search with recent queries | `SearchInput` |
+| Browse a horizontal card shelf | `Carousel` |
+| Show help on hover or focus | `Tooltip` |
 | Render formatted documentation | `Markdown` with shared table and theme options |
 | Show task completion or indeterminate activity | `ProgressBar` or `LoadingSpinner` |
 | Choose a value from a short list or numeric range | `SegmentedPicker` and `Slider` |
@@ -25,7 +33,8 @@ Read [the component reference](docs/components.md) for inputs and defaults, [the
 ## Repository map
 
 - `src/lib.rs` exports the components, options, and embedded assets.
-- `src/chart.rs` owns chart layout, formatting, and SSR SVG and table output.
+- `src/chart.rs` and `src/pie.rs` own chart layout, formatting, and SSR SVG and table output. `src/legend.rs` owns legend markup.
+- `src/search.rs`, `src/carousel.rs`, and `src/tooltip.rs` define their public options and markup. Browser behavior lives in `assets/aikyatchi.js`.
 - `src/counter.rs`, `src/navigation.rs`, `src/logs.rs`, `src/theme.rs`, `src/table.rs`, and `src/primitives.rs` own the remaining markup and public types.
 - `assets/aikyatchi.css` holds the palettes, component styles, and motion preferences. Put reusable styles here and keep demo styles in `demo/demo.css`.
 - `assets/aikyatchi.js` enhances existing markup and manages browser-side lifecycles. The Rust markup and the matching data attributes must evolve together.

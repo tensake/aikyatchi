@@ -266,3 +266,45 @@ fn music_controls_render_track_and_toggle_states_on_the_server() {
     }
     assert!(!html.contains("data-ak-player-preview"));
 }
+
+#[test]
+fn chart_series_and_new_controls_render_without_browser_enhancement() {
+    let owner = Owner::new();
+    let html = owner.with(|| {
+        view! {
+            <ThemeScope theme=ThemeId::Dark>
+                <LineChart label="Activity" points=vec![ChartPoint::new("m", "Monday", 2.0)]
+                    series_label="Reading" series=vec![LineSeries::new(
+                        "listening", "Listening", vec![ChartPoint::new("t", "Tuesday", 12.0)], "var(--ak-secondary)"
+                    )] legend=LegendPlacement::Left />
+                <PieChart label="Share" slices=vec![PieSlice::new("m", "Monday", 4.0)]
+                    options=PieOptions { hole: 0.65, ..Default::default() } />
+                <SearchInput id="search-test" label="Find a title" action="/search" value="sun".to_owned() />
+                <Carousel label="Releases" options=CarouselOptions { max_items: Some(1), ..Default::default() }>
+                    <a href="/first">"First"</a>
+                    <a href="/second">"Second"</a>
+                </Carousel>
+                <Tooltip id="tooltip-test" text="A little help"><Button>"Help"</Button></Tooltip>
+            </ThemeScope>
+        }.to_html()
+    });
+    for expected in [
+        "data-legend=\"left\"",
+        "scope=\"col\">Listening</th>",
+        "scope=\"row\">Tuesday</th>",
+        "scope=\"row\">Monday</th>",
+        ">No data</td>",
+        "fill-rule=\"evenodd\"",
+        "100.0%",
+        "action=\"/search\"",
+        "name=\"q\"",
+        "value=\"sun\"",
+        "for=\"search-test\"",
+        "href=\"/first\"",
+        "id=\"tooltip-test\"",
+        "role=\"tooltip\"",
+    ] {
+        assert!(html.contains(expected), "missing markup {expected:?}");
+    }
+    assert!(!html.contains("href=\"/second\""));
+}

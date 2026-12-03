@@ -1,7 +1,13 @@
-use crate::{Table, TableDensity, TableHeader, TableOptions};
+use crate::{
+    ChartLegend, LegendItem, LegendPlacement, LegendSymbol, Table, TableDensity, TableHeader,
+    TableOptions,
+};
 use leptos::prelude::*;
 use serde::Serialize;
-use std::{collections::HashSet, fmt::Write};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+};
 
 const WIDTH: f64 = 1000.0;
 const HEIGHT: f64 = 300.0;
@@ -38,6 +44,44 @@ impl ChartPoint {
 pub struct ChartAnnotation {
     pub label: String,
     pub value: f64,
+}
+
+/// A named, independently styled line on the chart's shared axes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineSeries {
+    pub key: String,
+    pub label: String,
+    pub points: Vec<ChartPoint>,
+    pub color: String,
+    pub symbol: LegendSymbol,
+    /// Fill toward the zero baseline with a gradient in the line color.
+    pub show_fill: bool,
+    /// Overrides the themed fill opacity for this line, clamped to 0–1.
+    pub fill_opacity: Option<f64>,
+    /// CSS mask image. Use `none` for a solid fill or a gradient for custom fade stops.
+    pub fill_gradient: Option<String>,
+    pub line_width: Option<f64>,
+}
+
+impl LineSeries {
+    pub fn new(
+        key: impl Into<String>,
+        label: impl Into<String>,
+        points: Vec<ChartPoint>,
+        color: impl Into<String>,
+    ) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            points,
+            color: color.into(),
+            symbol: LegendSymbol::default(),
+            show_fill: true,
+            fill_opacity: None,
+            fill_gradient: None,
+            line_width: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -199,18 +243,17 @@ fn format_value(value: f64, options: &ChartOptions) -> String {
     format!("{number}{}", options.unit)
 }
 
-fn frame(data: &[ChartPoint], options: &ChartOptions, kind: Kind) -> Frame {
-    let mut seen = HashSet::new();
-    let data = data
-        .iter()
-        .filter(|point| seen.insert(point.key.as_str()))
-        .collect::<Vec<_>>();
+fn domain<'a>(
+    data: impl IntoIterator<Item = &'a ChartPoint>,
+    options: &ChartOptions,
+    kind: Kind,
+) -> (f64, f64) {
     let mut range = if options.include_zero || kind == Kind::Column {
         (0.0_f64, 0.0_f64)
     } else {
         (f64::INFINITY, f64::NEG_INFINITY)
     };
-    for point in &data {
+    for point in data {
         for value in [
             finite(point.value),
             finite(point.annotation.as_ref().map(|item| item.value)),
@@ -242,6 +285,16 @@ fn frame(data: &[ChartPoint], options: &ChartOptions, kind: Kind) -> Frame {
     if !min.is_finite() || !max.is_finite() || min / scale >= max / scale {
         (min, max) = (0.0, 1.0);
     }
+    (min, max)
+}
+
+fn frame(data: &[ChartPoint], options: &ChartOptions, kind: Kind, bounds: (f64, f64)) -> Frame {
+    let mut seen = HashSet::new();
+    let data = data
+        .iter()
+        .filter(|point| seen.insert(point.key.as_str()))
+        .collect::<Vec<_>>();
+    let (min, max) = bounds;
     let scale = min.abs().max(max.abs()).max(f64::MIN_POSITIVE);
     let y = |value: f64| {
         let relative = (value.clamp(min, max) / scale - min / scale) / (max / scale - min / scale);
@@ -327,6 +380,112 @@ fn paths(frame: &Frame, curve: LineCurve) -> (String, String) {
     (stroke, fill)
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct ExtraLine {
+    key: String,
+    label: String,
+    color: String,
+    #[serde(skip)]
+    symbol: LegendSymbol,
+    fill: bool,
+    fill_opacity: Option<f64>,
+    fill_gradient: Option<String>,
+    line_width: f64,
+    frame: Frame,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct ChartLayout {
+    primary: Frame,
+    extra: Vec<ExtraLine>,
+}
+
+fn chart_layout(
+    points: &[ChartPoint],
+    series: &[LineSeries],
+    options: &ChartOptions,
+    kind: Kind,
+) -> ChartLayout {
+    let unique_points = |points: &[ChartPoint]| {
+        let mut seen = HashSet::new();
+        points
+            .iter()
+            .filter(|point| seen.insert(point.key.as_str()))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let primary = unique_points(points);
+    let mut seen = HashSet::new();
+    let extra = series
+        .iter()
+        .filter(|line| seen.insert(&line.key))
+        .map(|line| (line, unique_points(&line.points)))
+        .collect::<Vec<_>>();
+    let bounds = domain(
+        primary
+            .iter()
+            .chain(extra.iter().flat_map(|(_, points)| points)),
+        options,
+        kind,
+    );
+    if extra.is_empty() {
+        return ChartLayout {
+            primary: frame(&primary, options, kind, bounds),
+            extra: Vec::new(),
+        };
+    }
+
+    // The primary series determines slot order. Append keys seen only in later series in their input order.
+    let mut slots = Vec::new();
+    seen.clear();
+    for point in primary
+        .iter()
+        .chain(extra.iter().flat_map(|(_, points)| points))
+    {
+        if seen.insert(&point.key) {
+            let mut slot = ChartPoint::new(point.key.clone(), point.label.clone(), None);
+            slot.axis_label = point.axis_label.clone();
+            slots.push(slot);
+        }
+    }
+    let align = |points: &[ChartPoint]| {
+        let lookup = points
+            .iter()
+            .map(|point| (&point.key, point))
+            .collect::<HashMap<_, _>>();
+        slots
+            .iter()
+            .map(|slot| {
+                lookup
+                    .get(&slot.key)
+                    .map_or_else(|| slot.clone(), |point| (*point).clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    ChartLayout {
+        primary: frame(&align(&primary), options, kind, bounds),
+        extra: extra
+            .iter()
+            .map(|(line, points)| ExtraLine {
+                key: line.key.clone(),
+                label: line.label.clone(),
+                color: line.color.clone(),
+                symbol: line.symbol.clone(),
+                fill: line.show_fill,
+                fill_opacity: finite(line.fill_opacity).map(|value| value.clamp(0.0, 1.0)),
+                fill_gradient: line.fill_gradient.clone(),
+                line_width: setting(
+                    line.line_width.unwrap_or(options.line_width),
+                    2.0,
+                    0.0,
+                    20.0,
+                ),
+                frame: frame(&align(points), options, kind, bounds),
+            })
+            .collect(),
+    }
+}
+
 /// A line chart with gaps, optional checkpoint annotations and keyboard point inspection.
 #[component]
 pub fn LineChart(
@@ -335,8 +494,23 @@ pub fn LineChart(
     #[prop(optional, into)] description: Option<String>,
     #[prop(optional, into)] options: Signal<ChartOptions>,
     #[prop(optional, into)] class: String,
+    #[prop(optional, into)] series: Signal<Vec<LineSeries>>,
+    #[prop(optional, into)] series_label: Option<String>,
+    #[prop(optional)] series_symbol: LegendSymbol,
+    #[prop(optional, into)] legend: Option<Signal<LegendPlacement>>,
 ) -> impl IntoView {
-    chart(points, label, description, options, class, Kind::Line)
+    chart(
+        points,
+        label,
+        description,
+        options,
+        class,
+        Kind::Line,
+        series,
+        series_label,
+        series_symbol,
+        legend,
+    )
 }
 
 /// A column chart with support for both positive and negative values.
@@ -347,14 +521,29 @@ pub fn ColumnChart(
     #[prop(optional, into)] description: Option<String>,
     #[prop(optional, into)] options: Signal<ChartOptions>,
     #[prop(optional, into)] class: String,
+    #[prop(optional, into)] legend: Option<Signal<LegendPlacement>>,
+    #[prop(optional)] legend_symbol: LegendSymbol,
 ) -> impl IntoView {
-    chart(points, label, description, options, class, Kind::Column)
+    chart(
+        points,
+        label,
+        description,
+        options,
+        class,
+        Kind::Column,
+        Signal::default(),
+        None,
+        legend_symbol,
+        legend,
+    )
 }
 
 #[derive(Serialize)]
 struct ClientFrame<'a> {
     #[serde(flatten)]
     frame: &'a Frame,
+    extra: &'a [ExtraLine],
+    series_label: Option<String>,
     curve: LineCurve,
     fill: bool,
     line_width: f64,
@@ -372,15 +561,29 @@ fn chart(
     options: Signal<ChartOptions>,
     class: String,
     kind: Kind,
+    series: Signal<Vec<LineSeries>>,
+    series_label: Option<String>,
+    series_symbol: LegendSymbol,
+    legend: Option<Signal<LegendPlacement>>,
 ) -> AnyView {
-    let prepared = Memo::new(move |_| {
-        points.with(|points| options.with(|options| frame(points, options, kind)))
+    let explicit_legend = legend.is_some();
+    let legend = legend.unwrap_or_default();
+    let primary_name = StoredValue::new(series_label.unwrap_or_else(|| label.clone()));
+    let primary_symbol = StoredValue::new(series_symbol);
+    let layout = Memo::new(move |_| {
+        points.with(|points| {
+            series
+                .with(|series| options.with(|options| chart_layout(points, series, options, kind)))
+        })
     });
+    let prepared = Memo::new(move |_| layout.read().primary.clone());
     let spec = move || {
         options.with(|options| {
-            prepared.with(|frame| {
+            layout.with(|layout| {
                 serde_json::to_string(&ClientFrame {
-                    frame,
+                    frame: &layout.primary,
+                    extra: &layout.extra,
+                    series_label: (!layout.extra.is_empty()).then(|| primary_name.get_value()),
                     curve: options.curve,
                     fill: options.show_fill,
                     line_width: setting(options.line_width, 2.0, 0.0, 20.0),
@@ -424,11 +627,31 @@ fn chart(
         }
     }))
     };
+    let extra_paths = move || {
+        layout.with(|layout| options.with(|options| {
+        layout.extra.iter().map(|line| {
+            let (stroke, area) = paths(&line.frame, options.curve);
+            view! {
+                <g style:--ak-chart-color=line.color.clone()
+                    style:--ak-chart-fill-opacity=line.fill_opacity.map(|value| value.to_string())
+                    style:--ak-chart-fill-gradient=line.fill_gradient.clone()>
+                    {line.fill.then(|| view! { <path class="ak-chart-fill" d=area /> })}
+                    <path class="ak-chart-line" d=stroke stroke-width=line.line_width />
+                    {line.frame.marks.iter().filter_map(|mark| mark.y.filter(|_| mark.dot).map(|y| view! {
+                        <circle class="ak-chart-dot" cx=mark.x cy=y r="4" />
+                    })).collect_view()}
+                </g>
+            }
+        }).collect_view()
+    }))
+    };
     let annotations = move || {
-        prepared.with(|frame| {
-            frame
+        layout.with(|layout| {
+            layout
+                .primary
                 .marks
                 .iter()
+                .chain(layout.extra.iter().flat_map(|line| &line.frame.marks))
                 .filter_map(|mark| {
                     mark.marker.map(|y| view! {
             <span class="ak-chart-annotation" style:left=format!("{}%", mark.x / WIDTH * 100.0)
@@ -458,13 +681,51 @@ fn chart(
         })
     };
     let table = move || {
-        prepared.with(|frame| frame.marks.iter().map(|mark| view! {
-        <tr><th scope="row">{mark.label.clone()}</th><td>{mark.value.clone()}</td>
-            <td>{mark.annotation.iter().chain(mark.detail.iter()).cloned().collect::<Vec<_>>().join(" · ")}</td></tr>
+        layout.with(|layout| layout.primary.marks.iter().enumerate().map(|(index, mark)| {
+        let details = std::iter::once(mark).map(|mark| (None, mark)).chain(
+            layout.extra.iter().map(|line| (Some(line.label.as_str()), &line.frame.marks[index]))
+        ).filter_map(|(label, mark)| {
+            let text = mark.annotation.iter().chain(mark.detail.iter()).cloned().collect::<Vec<_>>().join(" · ");
+            (!text.is_empty()).then(|| label.map_or(text.clone(), |label| format!("{label}: {text}")))
+        }).collect::<Vec<_>>().join(" · ");
+        view! {
+            <tr><th scope="row">{mark.label.clone()}</th><td>{mark.value.clone()}</td>
+                {layout.extra.iter().map(|line| view! { <td>{line.frame.marks[index].value.clone()}</td> }).collect_view()}
+                <td>{details}</td></tr>
+        }
     }).collect_view())
     };
+    let table_head = move || {
+        view! {
+            <tr>
+                <th scope="col">"Category"</th>
+                <th scope="col">{move || if layout.read().extra.is_empty() { "Value".into() } else { primary_name.get_value() }}</th>
+                {move || layout.with(|layout| layout.extra.iter().map(|line| view! { <th scope="col">{line.label.clone()}</th> }).collect_view())}
+                <th scope="col">"Details"</th>
+            </tr>
+        }
+    };
+    let legend_items = Memo::new(move |_| {
+        layout.with(|layout| {
+            std::iter::once(LegendItem {
+                label: primary_name.get_value(),
+                color: options.read().color.clone(),
+                symbol: primary_symbol.get_value(),
+            })
+            .chain(layout.extra.iter().map(|line| LegendItem {
+                label: line.label.clone(),
+                color: line.color.clone(),
+                symbol: line.symbol.clone(),
+            }))
+            .collect()
+        })
+    });
     let show_table =
         Memo::new(move |_| options.read().show_data_table && !prepared.read().marks.is_empty());
+    let show_legend = Memo::new(move |_| {
+        (explicit_legend || !layout.read().extra.is_empty())
+            && *legend.read() != LegendPlacement::Hidden
+    });
     let label_for_table = label.clone();
     let label_for_plot = label.clone();
     view! {
@@ -476,6 +737,8 @@ fn chart(
             style:--ak-chart-column-opacity=move || setting(options.read().column_opacity, 0.75, 0.0, 1.0).to_string()
             style:--ak-chart-height=move || format!("{}px", options.read().height.max(80))>
             {description.map(|text| view! { <figcaption>{text}</figcaption> })}
+            <div class=move || format!("ak-chart-legend-layout {}", legend.read().class())
+                data-ak-chart-legend-layout="" data-legend=move || legend.read().name()>
             <div class="ak-chart-layout">
                 {move || options.read().y_axis.title.clone().map(|title| view! { <span class="ak-chart-y-title">{title}</span> })}
                 <div class="ak-chart-y-axis" aria-hidden="true">{y_axis}</div>
@@ -487,32 +750,34 @@ fn chart(
                                     <path d=format!("M0 {y}H1000") />
                                 }).collect_view()))}
                             </g>
-                            <g data-ak-static="">{fallback}</g>
+                            <g data-ak-static="">{fallback}{extra_paths}</g>
                             <g data-ak-series="" data-ak-owned=""></g>
                         </svg>
                         <div data-ak-static-annotations="" aria-hidden="true">{annotations}</div>
                         <div data-ak-annotations="" data-ak-owned="" aria-hidden="true"></div>
                         <span class="ak-chart-empty">
-                            {move || prepared.with(|frame| (!frame.marks.iter().any(|mark| mark.y.is_some() || mark.marker.is_some()))
+                            {move || layout.with(|layout| (!layout.primary.marks.iter().chain(layout.extra.iter().flat_map(|line| &line.frame.marks)).any(|mark| mark.y.is_some() || mark.marker.is_some()))
                                 .then(|| options.read().empty_message.clone()))}
                         </span>
                         <div class="ak-chart-guide" data-ak-guide="" hidden></div>
                         {(kind == Kind::Line).then(|| view! {
                             <span class="ak-chart-hover-dot" data-ak-hover-dot="" aria-hidden="true" hidden></span>
                         })}
-                        <div class="ak-chart-tooltip" data-ak-tooltip="" data-ak-owned="" aria-hidden="true" hidden></div>
+                        <div class="ak-tooltip ak-chart-tooltip" data-ak-tooltip="" data-ak-owned="" aria-hidden="true" hidden></div>
                         <span class="ak-visually-hidden" data-ak-chart-status="" data-ak-owned="" role="status"></span>
                     </div>
                     <div class="ak-chart-x-axis" aria-hidden="true">{x_axis}</div>
                     {move || options.read().x_axis.title.clone().map(|title| view! { <span class="ak-chart-x-title">{title}</span> })}
                 </div>
             </div>
+            {move || show_legend.get().then(|| view! { <ChartLegend items=legend_items /> })}
+            </div>
             {move || show_table.get().then(|| view! {
                 <details class="ak-chart-data">
                     <summary>"View chart data"</summary>
                     <Table label=label_for_table.clone()
                         options=TableOptions { header: TableHeader::Plain, density: TableDensity::Compact, framed: false, ..Default::default() }
-                        head=|| view! { <tr><th scope="col">"Category"</th><th scope="col">"Value"</th><th scope="col">"Details"</th></tr> }>
+                        head=table_head>
                         {table}
                     </Table>
                 </details>
@@ -538,7 +803,12 @@ mod tests {
             missing,
             ChartPoint::new("c", "C", 5.0),
         ];
-        let layout = frame(&data, &options, Kind::Line);
+        let layout = frame(
+            &data,
+            &options,
+            Kind::Line,
+            domain(&data, &options, Kind::Line),
+        );
         assert!(layout.marks[0].y.unwrap() > layout.baseline);
         assert!(layout.marks[1].y.is_none());
         assert!(layout.marks[1].marker.is_some());
@@ -555,7 +825,12 @@ mod tests {
                 ChartPoint::new("b", "B", f64::MAX),
             ],
         ] {
-            let layout = frame(&values, &options, Kind::Column);
+            let layout = frame(
+                &values,
+                &options,
+                Kind::Column,
+                domain(&values, &options, Kind::Column),
+            );
             assert!(layout.baseline.is_finite());
             assert!(layout.ticks.iter().all(|(y, _)| y.is_finite()));
             assert!(layout.marks.iter().all(|mark| mark.y.unwrap().is_finite()));

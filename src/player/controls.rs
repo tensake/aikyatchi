@@ -117,7 +117,7 @@ pub fn PlayerControlButton(
                 })}
             </button>
             {show_tip.then(|| view! {
-                <span class="ak-player-tooltip" role="tooltip">
+                <span class="ak-tooltip ak-player-tooltip" role="tooltip">
                     <span>{tip_text}</span>
                     {shortcut.clone().map(|key| view! { <kbd class="ak-player-kbd">{key}</kbd> })}
                 </span>
@@ -209,7 +209,7 @@ pub fn PlayerActionButton(
                     <kbd class="ak-player-kbd ak-player-overflow-kbd">{key}</kbd>
                 })}
             </button>
-            <span class="ak-player-tooltip" role="tooltip">
+            <span class="ak-tooltip ak-player-tooltip" role="tooltip">
                 <span>{tip_text}</span>
                 {shortcut.map(|key| view! { <kbd class="ak-player-kbd">{key}</kbd> })}
             </span>
@@ -248,7 +248,7 @@ pub fn PlayerTimeDisplay(
             } else {
                 "Elapsed playback time; click to show remaining time"
             }
-            title=move || if show_remaining.get() {
+            data-ak-tip-text=move || if show_remaining.get() {
                 "Click to show elapsed time"
             } else {
                 "Click to show remaining time"
@@ -340,7 +340,7 @@ pub fn PlayerVolumeControl(
                     }>
                     <span class="ak-player-btn-icon" aria-hidden="true">{speaker_icon}</span>
                 </button>
-                <span class="ak-player-tooltip" role="tooltip">
+                <span class="ak-tooltip ak-player-tooltip" role="tooltip">
                     <span>{move || mute_label.get()}</span>
                     {shortcut.map(|key| view! { <kbd class="ak-player-kbd">{key}</kbd> })}
                 </span>
