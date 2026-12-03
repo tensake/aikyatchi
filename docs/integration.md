@@ -21,6 +21,8 @@ Load the stylesheet before app-specific overrides. Add a `ThemeScope` or apply `
 
 The browser module scans initial markup and enhances mounted components as they appear. It runs independently of WASM. On hydrated pages, import it after hydration has claimed the server markup. CSS and HTML alone provide the final counter value, static SVG, table disclosure, current-link states, and native form controls.
 
+`SearchInput` can submit directly to the server. Its enhancement adds optional recent searches without requiring hydration. The carousel is a regular scrollable list before enhancement. Pie, line, and column charts render their SVG, legend, and optional data table in the response. Load the browser module for chart inspection and motion, search history, carousel buttons, and tooltips.
+
 ## Shinchoku
 
 - Use Leptos `ssr` and render with your existing page shell. Load the browser module once in the shell. Client-side Leptos event props require a hydrated build. The segmented picker and slider can submit native form values on SSR-only routes. Plain forms and links work in SSR-only routes.
@@ -47,7 +49,7 @@ view! {
 }
 ```
 
-For server-driven partial navigation, import `updateChart(existingFigure, nextFigure)` from the browser module. Pass the mounted figure and the corresponding detached figure from a fresh render of the same chart type. The helper patches the fallback and axes in place and keeps the live plot, animation, and disclosure state. It returns `false` if the two figures are incompatible. Call it before morphing or replacing the surrounding markup, and preserve that figure in the outer update. A full document load plays the chart's entry animation.
+For server-driven partial navigation, import `updateChart(existingFigure, nextFigure)` from the browser module. Pass the mounted line or column figure and the corresponding detached figure from a fresh render of the same chart type. The helper patches the fallback, axes, and legend in place and keeps the live plot, animation, and disclosure state. It returns `false` if the two figures are incompatible. Call it before morphing or replacing the surrounding markup, and preserve that figure in the outer update. A full document load plays the chart's entry animation.
 
 ## Miiru
 

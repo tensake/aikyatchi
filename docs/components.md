@@ -44,6 +44,62 @@ The series uses equal-width category slots in the order supplied. Give each poin
 
 Update `points` or `options` on the mounted chart to animate between frames. Existing keys move from their visible positions and new values rise from the baseline. The vertical guide and tooltip track the pointer within a slot while the tooltip reads the nearest category. On line charts the dot tracks the guide’s intersection with the rendered line. Touch toggles inspection on tap. Focus the plot and use Left, Right, Home, End, or Escape to inspect or dismiss.
 
+### Multiple lines and legends
+
+Pass additional lines to `LineChart` with `series`, a vector or signal of `LineSeries`. Name the primary `points` line with `series_label`. All series contribute to the same Y scale. The primary points establish the category order, with keys found only in additional series appended in first-seen order. Pass a primary point with `None` to reserve a slot anywhere in the order. Keys absent from an individual line become gaps. Keep both the line and point keys stable for range and data animations.
+
+```rust
+let total = vec![
+    ChartPoint::new("mon", "Monday", 3.0),
+    ChartPoint::new("tue", "Tuesday", 4.5),
+];
+let mut reading = LineSeries::new(
+    "reading", "Reading",
+    vec![ChartPoint::new("mon", "Monday", 1.5), ChartPoint::new("tue", "Tuesday", 2.0)],
+    "var(--ak-secondary)",
+);
+reading.symbol = LegendSymbol::Square;
+
+view! {
+    <LineChart label="Daily activity" points=total series_label="Total"
+        series=vec![reading] legend=LegendPlacement::Bottom />
+}
+```
+
+Each extra line has its own CSS `color`, optional `line_width`, and `show_fill` (on by default). Set `fill_opacity` or `fill_gradient` for a per-line override. The gradient is a CSS mask, so `none` gives a solid fill. The primary line uses the chart-wide fill tokens. Grid, curve, formatting, and point display come from the shared `ChartOptions`. At each category the tooltip and data table list the series together, including per-point details and annotations.
+
+A multi-line chart shows its legend below the plot by default. Pass `legend` explicitly to show it on a single-series line or column chart. `LegendPlacement` accepts `Top`, `Left`, `Right`, `Bottom`, `Hidden`, or `Custom(String)`, which adds a class to the grid around the plot and legend. Style the named grid areas `plot` and `legend` through that class. To place a legend elsewhere in the document, use `Hidden` and render `ChartLegend` with your own `LegendItem` list.
+
+The marker defaults to `LegendSymbol::Circle`. Set `series_symbol` on the primary line or `legend_symbol` on a column chart. Each extra line and pie slice has its own `symbol`. Other choices are `Square`, `Line`, `Icon(String)` for a glyph, and `Image(String)` for a decorative logo URL.
+
+### Pie and donut charts
+
+```rust
+let mut reading = PieSlice::new("reading", "Reading", 14.0);
+reading.color = Some("var(--ak-secondary)".into());
+reading.detail = Some("Books and articles".into());
+
+view! {
+    <PieChart label="Study time by activity"
+        slices=vec![reading, PieSlice::new("listening", "Listening", 26.5)]
+        options=PieOptions { hole: 0.62, unit: " h".into(), ..Default::default() } />
+}
+```
+
+Pass a `slices` vector or signal of `PieSlice`. Use positive finite values and stable unique keys. A slice without a color uses the theme palette in input order. Its optional detail appears in the tooltip and table. A keyboard user can tab through individual slices. Pointer hover, touch, and keyboard focus reveal exact values and percentages, with a wider selected slice.
+
+| `PieOptions` | Default | Effect |
+| --- | --- | --- |
+| `size` | `17rem` | CSS plot width, capped by the available space. |
+| `hole` | `0.0` | Inner radius ratio from 0 (pie) to 0.9. |
+| `start_angle`, `gap_degrees` | 0°, 6° | Clockwise rotation from the top and the gap at the outer radius. Slice dividers use a constant width through the ring. Narrow slices or small holes can limit the effective gap. |
+| `rounding`, `hover_growth` | 2.8, 4 SVG units | Rounded contour and additional selection width. Set either to zero to remove its effect. |
+| `entry_ms`, `hover_ms` | 700, 180 | Clockwise sweep and scale-in on mount, and width transition on inspection. Set either to zero for an immediate state change. Reduced-motion preferences apply. |
+| `interactive`, `show_data_table` | `true`, `true` | Enables inspection and data disclosure respectively. |
+| `legend` | `Bottom` | Uses the same placement options as line charts. |
+| `unit`, `precision`, `format_value` | Empty, 1, none | Formats values in the table and tooltip. A formatter overrides the unit and precision. |
+| `empty_message` | `No data` | Appears when no slice can be drawn. |
+
 ## Log views
 
 ```rust
@@ -163,10 +219,10 @@ Embedded HTML appears as escaped text. Links accept relative destinations, HTTP,
 | `Slider` | Labeled native range input with a themed track and thumb. Pass a static or reactive `value`. |
 | `Checkbox` | Requires a `label`. Supports reactive `checked`, `disabled`, and `indeterminate` states, optional `name` and `value` for forms, `required`, and `on_change=Callback::new(…)`. Use `icon=|| view! { … }` to replace the tick. |
 | `Link` | Requires children and `href`. Uses the accent color with a small underline on hover and focus. |
-| `Section` | Requires children. Can add `title` and `description`, or let the app supply a custom heading. `flush` removes the card treatment. |
+| `Section` | A borderless surface with optional `title` and `description`. Use `flush` for a transparent section without padding. |
 | `Divider` | A native horizontal rule using the border token. |
 | `Field` | Wraps a single native input with its `label`. For a `hint`, pass `hint_id` and reference it via the control's `aria-describedby`. |
-| `Badge`, `Notice` | Require children and accept `tone`: Neutral, Info, Success, Warning, or Danger. Pass `announce=true` on a notice for a polite status announcement. |
+| `Badge`, `Notice` | Require children and accept `tone`: Neutral, Info, Success, Warning, or Danger. Badges use a borderless pill with bold text in the same tone as the fill. Pass `announce=true` on a notice for a polite status announcement. |
 | `EmptyState` | Requires a `title`. Accepts a `description` and optional children for an action or link. |
 
 Use `.ak-input` with text inputs, selects, and text areas. Use native button states for hover, focus, active, and disabled. The theme's `--ak-on-accent` token controls foreground contrast on filled buttons. See [layout and table classes](themes.md#layout-and-form-classes).
@@ -259,6 +315,83 @@ A `SpinnerStep` targets an absolute fraction of a revolution from 0 to 1. The se
 
 The `paused` prop takes a boolean or signal and holds the current arc position. Provide a pause control if a spinner may run alongside other interactive content for a sustained period. The arc stays visible and static under reduced motion. Use [CSS tokens](themes.md#progress-and-loading-tokens) for size and colors.
 
+
+## Search input
+
+`SearchInput` renders a native GET form. Pass a unique `id`, accessible `label`, and the host page's `action`. Set `value` from the current query. A hydrated or CSR app can handle submission with `on_search=Callback::new(|query: String| ...)`. Optional `fields` add hidden filters or other form fields, and `icon` replaces the submit icon. Use `ToChildren::to_children(|| view! { … })` for either slot.
+
+```rust
+view! {
+    <SearchInput id="library-search" label="Search the library" action="/search"
+        options=SearchOptions {
+            placeholder: "Songs, albums and artists".into(),
+            storage_key: "my-app.library-search".into(),
+            ..Default::default()
+        } />
+}
+```
+
+| `SearchOptions` | Default | Effect |
+| --- | --- | --- |
+| `name`, `placeholder`, `submit_label` | `q`, `Search`, `Search` | Submitted query parameter, input prompt, and button name. |
+| `storage_key` | Empty | Keeps recent searches in memory until the component unmounts. Set an app-specific local storage key for persistence. |
+| `max_recents`, `max_length` | 7, 120 | Limits recent searches and input length. Use zero recents to disable history. |
+| `recents_label`, `remove_label` | `Recent searches`, `Remove search for` | Panel heading and accessible prefix for per-query removal. |
+| `max_width`, `backdrop_filter` | `32rem`, none | CSS maximum width and optional idle backdrop effect. |
+
+Recent searches appear on focus or click. Typing a nonempty query, leaving the form, or pressing Escape closes the panel. Tab moves through recent entries and their remove buttons. Selecting a recent entry submits it through the same form. The panel folds away and fades while the input and its recents still appear joined.
+
+## Carousel
+
+`Carousel` is a native scroll-snap list with optional previous and next controls. Each direct child becomes a list item. For data-driven markup, produce a `Fragment` whose `nodes` are the individual item views. Pass a meaningful `label` and let the host render card content, links, and loading states.
+
+```rust
+view! {
+    <Carousel label="Singles and EPs" options=CarouselOptions {
+        max_visible: 4,
+        max_items: Some(12),
+        arrows: CarouselArrows::Sides,
+        ..Default::default()
+    }>
+        <a href="/releases/sunroom">"Sunroom"</a>
+        <a href="/releases/window-rain">"Window Rain"</a>
+    </Carousel>
+}
+```
+
+| `CarouselOptions` | Default | Effect |
+| --- | --- | --- |
+| `max_width`, `min_item_width`, `gap` | `100%`, `9rem`, `1rem` | CSS lengths for the shelf, cards, and spacing. |
+| `max_visible`, `max_items` | 6, all | Maximum full-size cards across and optional limit on rendered items. |
+| `arrows` | `TopRight` | Also supports `TopLeft`, `BottomLeft`, `BottomRight`, `Sides`, and `Hidden`. Controls hide when all items fit. |
+| `step` | One visible page | Supply a number of items per arrow click for a fixed step. |
+| `previous_label`, `next_label` | `Previous items`, `Next items` | Accessible button names. Use `previous_icon` and `next_icon` to replace the visuals. |
+| `show_scrollbar` | `false` | Set to `true` to show the native scrollbar. It remains available before browser enhancement. |
+| `status_format` | `Item {first} of {total}` | Localizable live announcement after the visible position settles. |
+
+The track can be reached by keyboard and scrolls using native browser behavior. It also supports touch and trackpad scrolling. Arrow buttons stay in focus at the ends so users can reverse direction without chasing focus.
+
+## Tooltip
+
+`Tooltip` wraps one focusable trigger. Pass a unique `id` and static or reactive `text`. The defaults show a borderless text surface on hover or keyboard focus and let the pointer move onto it before dismissing. Escape dismisses an open tooltip without moving focus off its trigger.
+
+```rust
+view! {
+    <Tooltip id="local-only" text="Stored on this device">
+        <Button variant=ButtonVariant::Outline>"Local storage"</Button>
+    </Tooltip>
+}
+```
+
+| `TooltipOptions` | Default | Effect |
+| --- | --- | --- |
+| `placement` | `Top` | Also supports `Right`, `Bottom`, and `Left`. Flips and clamps at viewport edges. |
+| `dismiss` | `Leave` | Choose `After(milliseconds)` for a timer or `CloseButton` to stay open until explicitly dismissed. |
+| `keep_open_on_hover` | `true` | Keep a leave-dismissed tip open when the pointer moves onto its surface. |
+| `show_close`, `close_label` | `false`, `Close tooltip` | Optionally supply a close button and its label. The close-button policy includes one automatically. |
+| `open_on_click` | `false` | Also open when the trigger is activated by click, tap, or keyboard. |
+
+Use `content=ToChildren::to_children(|| view! { … })` to add formatted text, links, and buttons. Use `open_on_click` and the close-button policy for interactive content that users can reach by tabbing from the trigger. Keep required information visible inline or behind an explicit help button. Use `class` for the trigger wrapper and `surface_class` for the panel. Charts and player controls reuse the same tooltip surface, with placement and timing tailored to inspection or playback.
 
 ## Media player
 

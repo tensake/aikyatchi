@@ -111,3 +111,17 @@ Set the tokens on a class passed to an individual component or on an ancestor to
 | `--ak-player-surface`, `--ak-player-border`, `--ak-player-shadow` | Surface fill, border, and shadow shared by the floating control dock, preview card, settings popover, and action pill. |
 | `--ak-player-dock-inset` | Inset margin around the bottom control dock. |
 | `--ak-player-track-height`, `--ak-player-segment-gap`, `--ak-player-thumb-size` | Segmented timeline track thickness, gap between chapters, and resting thumb diameter. |
+
+## Sections, charts, and interactive components
+
+Set these custom properties on the component class or a themed ancestor.
+
+| Component | Properties |
+| --- | --- |
+| `Section` | `--ak-section-bg`, `--ak-section-padding` |
+| `LineChart` | `--ak-chart-fill-opacity`, `--ak-chart-fill-gradient`. Extra series can override these with `fill_opacity` and `fill_gradient`. |
+| `Badge` | `--ak-badge-color`, `--ak-badge-bg`, `--ak-badge-border`, `--ak-badge-radius`, `--ak-badge-weight`, `--ak-badge-padding` |
+| `ChartLegend` | `--ak-legend-align`, `--ak-legend-text`, `--ak-legend-symbol-size`, `--ak-legend-item-gap`, `--ak-legend-duration`, `--ak-legend-gap` around the plot |
+| `SearchInput` | `--ak-search-color`, `--ak-search-bg`, `--ak-search-active-bg`, `--ak-search-focus-bg`, `--ak-search-border`, `--ak-search-active-border`, `--ak-search-radius`, `--ak-search-history-height` |
+| `Carousel` | `--ak-carousel-arrow-size` and the `.ak-carousel-arrow`, `.ak-carousel-track` class hooks |
+| `Tooltip` and chart/player tooltip surfaces | `--ak-tooltip-bg`, `--ak-tooltip-color`, `--ak-tooltip-radius`, `--ak-tooltip-padding`, `--ak-tooltip-size`, `--ak-tooltip-weight`, `--ak-tooltip-shadow`, `--ak-tooltip-max-width` for floating surfaces |

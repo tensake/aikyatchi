@@ -40,6 +40,43 @@ pub fn Charts() -> impl IntoView {
         },
         ..Default::default()
     });
+    let reading = Signal::derive(move || {
+        vec![LineSeries::new(
+            "reading",
+            "Reading",
+            (30 - days.get()..30)
+                .map(|index| {
+                    let day = index + 1;
+                    ChartPoint::new(
+                        format!("nov-{day}"),
+                        format!("Nov {day}"),
+                        (day % 12 != 0)
+                            .then(|| IMMERSION[index] * (0.24 + (index % 4) as f64 * 0.12)),
+                    )
+                })
+                .collect(),
+            "var(--ak-secondary)",
+        )]
+    });
+    let legend = RwSignal::new(String::from("bottom"));
+    let legend_position = Signal::derive(move || match legend.read().as_str() {
+        "top" => LegendPlacement::Top,
+        "left" => LegendPlacement::Left,
+        "right" => LegendPlacement::Right,
+        _ => LegendPlacement::Bottom,
+    });
+    let donut = RwSignal::new(true);
+    let pie_options = Signal::derive(move || PieOptions {
+        hole: if donut.get() { 0.62 } else { 0.0 },
+        unit: " h".into(),
+        legend: legend_position.get(),
+        ..Default::default()
+    });
+    let mut listening = PieSlice::new("listening", "Listening", 26.5);
+    listening.detail = Some("Podcasts and shows".into());
+    let mut read = PieSlice::new("reading", "Reading", 14.0);
+    read.symbol = LegendSymbol::Square;
+    let slices = vec![listening, read, PieSlice::new("review", "Review", 6.5)];
     let delta = (23..30)
         .map(|index| {
             let mut point = immersion_point(index);
@@ -87,16 +124,21 @@ pub fn Charts() -> impl IntoView {
                         } /></strong>
                         <span>"Total in range"</span>
                     </div>
-                    <div class="demo-chart-legend" aria-hidden="true">
-                        <span><i class="demo-legend-line"></i>"Immersion"</span>
-                        <span><i class="demo-legend-checkpoint"></i>"Checkpoint"</span>
-                    </div>
                 </div>
-                <LineChart label="Immersion over time" points=visible options=line_options />
-                <div class="demo-chart-shape">
+                <LineChart label="Immersion over time" points=visible options=line_options series=reading
+                    series_label="Total immersion" legend=legend_position />
+                <div class="ak-cluster demo-chart-shape">
+                    <SegmentedPicker name="chart-legend" label="Legend position" size=ButtonSize::Small
+                        items=vec![PickerItem::new("bottom", "Bottom"), PickerItem::new("top", "Top"),
+                            PickerItem::new("left", "Left"), PickerItem::new("right", "Right")]
+                        selected=legend on_change=Callback::new(move |value| legend.set(value)) />
                     <Checkbox label="Step line" checked=shape
                         on_change=Callback::new(move |checked| shape.set(checked)) />
                 </div>
+            </Section>
+            <Section title="Immersion by activity">
+                <Checkbox label="Donut chart" checked=donut on_change=Callback::new(move |checked| donut.set(checked)) />
+                <PieChart label="Immersion by activity" slices=slices options=pie_options />
             </Section>
             <Section title="Day-to-day change" description="Hours gained or lost compared with the previous day">
                 <ColumnChart label="Day-to-day change" points=delta options=column_options />
@@ -314,6 +356,8 @@ pub fn Primitives() -> impl IntoView {
         ],
         ..Default::default()
     };
+    let search_query = RwSignal::new(String::new());
+    let pinned_tip = RwSignal::new(false);
     view! {
         <div class="demo-example-stack">
             <Section title="Buttons and links" description="Accent, neutral, outline, ghost, destructive, and toggle states.">
@@ -335,6 +379,42 @@ pub fn Primitives() -> impl IntoView {
                 </div>
                 <Divider />
                 <Link href="https://github.com/kouzan-org/aikyatchi/blob/main/docs/components.md">"Read the component reference"</Link>
+            </Section>
+            <Section title="Search">
+                <SearchInput id="demo-library-search" label="Search the sample library" action="?view=library"
+                    options=SearchOptions { storage_key: "aikyatchi.demo.search".into(), placeholder: "Search songs and albums".into(), ..Default::default() }
+                    on_search=Callback::new(move |query| search_query.set(query)) />
+                <p role="status">{move || (!search_query.read().is_empty()).then(|| format!("Searched for {}", search_query.get()))}</p>
+            </Section>
+            <Section title="Singles and EPs">
+                <Carousel label="Singles and EPs" options=CarouselOptions { max_visible: 4, ..Default::default() }>
+                    <ReleaseSample name="Sunroom" artist="Tess Vale" format="Single" />
+                    <ReleaseSample name="Window Rain" artist="Mori Fields" format="EP" />
+                    <ReleaseSample name="Blue Hour" artist="Tess Vale" format="Single" />
+                    <ReleaseSample name="Last Train Home" artist="Jun Harbor" format="EP" />
+                    <ReleaseSample name="Paper Lanterns" artist="Mori Fields" format="Single" />
+                    <ReleaseSample name="Coastal Signals" artist="Jun Harbor" format="EP" />
+                </Carousel>
+            </Section>
+            <Section title="Tooltips">
+                <div class="ak-cluster">
+                    <Tooltip id="demo-tooltip-basic" text="Stored on this device">
+                        <Button variant=ButtonVariant::Outline>"Local storage"</Button>
+                    </Tooltip>
+                    <Tooltip id="demo-tooltip-timed" text="This hint closes after two seconds."
+                        options=TooltipOptions { dismiss: TooltipDismiss::After(2000), placement: TooltipPlacement::Bottom, ..Default::default() }>
+                        <Button variant=ButtonVariant::Outline>"Timed hint"</Button>
+                    </Tooltip>
+                    <Tooltip id="demo-tooltip-actions" text="Keep this release in your library."
+                        options=TooltipOptions { dismiss: TooltipDismiss::CloseButton, open_on_click: true, ..Default::default() }
+                        content=ToChildren::to_children(move || view! {
+                            <Button size=ButtonSize::Small pressed=pinned_tip on_press=Callback::new(move |_| pinned_tip.update(|saved| *saved = !*saved))>
+                                {move || if pinned_tip.get() { "Saved" } else { "Save release" }}
+                            </Button>
+                        })>
+                        <Button variant=ButtonVariant::Outline>"Release actions"</Button>
+                    </Tooltip>
+                </div>
             </Section>
             <div class="ak-grid">
                 <Section title="Segmented picker" description="Click an option, or drag across the picker and release.">
@@ -420,12 +500,23 @@ pub fn Primitives() -> impl IntoView {
                             <Badge tone=Tone::Warning>"Pending"</Badge>
                             <Badge tone=Tone::Danger>"Failed"</Badge>
                         </div>
-                        <Notice tone=Tone::Info>"Your next import will appear in Recent activity."</Notice>
+                        <aikyatchi::Markdown source="> [!NOTE]\n> Your next import will appear in Recent activity." />
                         <EmptyState title="No saved filters" description="Saved filters will appear here." />
                     </div>
                 </Section>
             </div>
         </div>
+    }
+}
+
+#[component]
+fn ReleaseSample(name: &'static str, artist: &'static str, format: &'static str) -> impl IntoView {
+    view! {
+        <article class="demo-release">
+            <Badge tone=Tone::Info>{format}</Badge>
+            <strong>{name}</strong>
+            <span>{artist}</span>
+        </article>
     }
 }
 

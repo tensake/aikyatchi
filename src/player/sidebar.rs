@@ -166,7 +166,7 @@ pub fn PlayerCueSidebar(
                                                 view! {
                                                     <button type="button" class="ak-player-cue-action"
                                                         aria-label=act.label.clone()
-                                                        title=act.label.clone()
+                                                        data-ak-tip-text=act.label.clone()
                                                         tabindex=move || if open.get() { "0" } else { "-1" }
                                                         on:click=move |_| {
                                                             if let Some(cb) = on_row_action {

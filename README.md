@@ -2,12 +2,14 @@
 
 Aikyatchi is a Leptos 0.8 UI library for dashboards, learning trackers, and media apps. It brings the shared interface patterns from Shinchoku and Miiru into one crate.
 
-- Line and column charts with animated updates, cursor-following inspection, keyboard controls, and a data table
+- Multi-line and column charts with shared inspection, animated updates, and configurable legends
+- Animated pie and donut charts with keyboard inspection and data tables
 - Compact event logs and counters with independently rolling digits
 - Sidebar navigation and report links with moving selection indicators
 - Responsive tables and Markdown documentation with theme-aware GitHub alerts
 - Segmented pickers, sliders, animated progress bars, and configurable loading spinners
-- Buttons, links, checkboxes, sections, fields, status messages, and layout styles
+- Buttons, links, checkboxes, sections, fields, badges, status messages, and layout styles
+- Search with recent queries, scroll-snap carousels, and configurable tooltips
 - A native theme selector with 13 palettes and live previews
 
 ## Use it in a Leptos app
@@ -52,6 +54,7 @@ Open [the local demo](http://127.0.0.1:8080/). The left rail links to each compo
 
 - [Documentation index](docs/README.md)
 - [Component reference](docs/components.md)
+- [Style guide](docs/style-guide.md)
 - [Themes and styling](docs/themes.md)
 - [Shinchoku and Miiru integration](docs/integration.md)
 - [Demo examples](docs/demo.md)

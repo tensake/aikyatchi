@@ -361,7 +361,7 @@ pub fn PlayerBarCustomizer(
                                     }).map(|item| {
                                         let title = item.label.clone();
                                         view! {
-                                            <span class="ak-customizer-mock-btn" title=title>
+                                            <span class="ak-customizer-mock-btn" data-ak-tip-text=title>
                                                 {render_chip_icon(item.icon)}
                                                 <span class="ak-customizer-mock-label">{item.label}</span>
                                             </span>
@@ -380,7 +380,7 @@ pub fn PlayerBarCustomizer(
                                     }).map(|item| {
                                         let title = item.label.clone();
                                         view! {
-                                            <span class="ak-customizer-mock-btn" title=title>
+                                            <span class="ak-customizer-mock-btn" data-ak-tip-text=title>
                                                 {render_chip_icon(item.icon)}
                                                 <span class="ak-customizer-mock-label">{item.label}</span>
                                             </span>
@@ -487,7 +487,7 @@ pub fn PlayerBarCustomizer(
                                                                 }>"›"</button>
                                                             <button type="button" class="ak-customizer-mini-btn"
                                                                 aria-label=format!("Move {} to {}", item.label, next_zone.label())
-                                                                title=format!("Move to {}", next_zone.label())
+                                                                data-ak-tip-text=format!("Move to {}", next_zone.label())
                                                                 on:click=move |_| {
                                                                     if let Some(cb) = on_change {
                                                                         let mut next = normalized.get_untracked();

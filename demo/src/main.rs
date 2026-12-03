@@ -16,10 +16,11 @@ enum Page {
     Primitives,
     Player,
     Themes,
+    StyleGuide,
 }
 
 impl Page {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Charts,
         Self::Markdown,
         Self::Logs,
@@ -28,6 +29,7 @@ impl Page {
         Self::Primitives,
         Self::Player,
         Self::Themes,
+        Self::StyleGuide,
     ];
 
     fn key(self) -> &'static str {
@@ -40,6 +42,7 @@ impl Page {
             Self::Primitives => "primitives",
             Self::Player => "player",
             Self::Themes => "themes",
+            Self::StyleGuide => "style-guide",
         }
     }
 
@@ -53,6 +56,7 @@ impl Page {
             Self::Primitives => "Primitives",
             Self::Player => "Media player",
             Self::Themes => "Themes",
+            Self::StyleGuide => "Style guide",
         }
     }
 
@@ -74,6 +78,7 @@ impl Page {
                 "Theme-aware media player shell, segmented timeline, controls, overlays, and bar customizer."
             }
             Self::Themes => "Preview palettes and apply them across the entire component library.",
+            Self::StyleGuide => "How to compose Aikyatchi interfaces.",
         }
     }
 
@@ -111,6 +116,7 @@ fn nav_items() -> Vec<NavItem> {
             Page::Navigation => || icon("M3 5h18v14H3zM9 5v14M5.5 9h1M5.5 12h1"),
             Page::Primitives => || icon("M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"),
             Page::Player => || icon("M4 5h16v14H4zM10 9l5 3-5 3z"),
+            Page::StyleGuide => || icon("M4 5h6l2 2 2-2h6v13h-6l-2 2-2-2H4zM12 7v13"),
             Page::Themes => || icon("M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.5-3.3 1 1 0 0 1 .7-1.7h2.3A3.5 3.5 0 0 0 21 12a9 9 0 0 0-9-9zM7 11h.01M10 7h.01M15 8h.01M17 12h.01"),
         })
     }).collect()
@@ -152,10 +158,10 @@ fn App() -> impl IntoView {
                     <NavList items=nav_items() current=page_key label="Components" />
                 </div>
                 <div class="demo-rail-footer">
-                    <a class="demo-docs" href="https://github.com/kouzan-org/aikyatchi/tree/main/docs">
+                    <Link class="demo-docs" href="https://github.com/kouzan-org/aikyatchi/tree/main/docs">
                         <span>{icon("M4 5h6l2 2 2-2h6v13h-6l-2 2-2-2H4zM12 7v13")}</span>
                         "Documentation"
-                    </a>
+                    </Link>
                 </div>
             </aside>
             <div class="demo-workspace">
@@ -163,9 +169,9 @@ fn App() -> impl IntoView {
                     <div class="demo-breadcrumb"><span>"Component library"</span><span aria-hidden="true">"/"</span>
                         <strong>{move || page.get().title()}</strong>
                     </div>
-                    <a class="demo-theme-shortcut" href="#themes">
+                    <Link class="demo-theme-shortcut" href="#themes">
                         <span aria-hidden="true"></span>{move || theme.get().label()}
-                    </a>
+                    </Link>
                 </header>
                 <main class="demo-main">
                     <header class="demo-page-heading">
@@ -180,6 +186,11 @@ fn App() -> impl IntoView {
                         Page::Navigation => view! { <examples::Navigation fragment=fragment /> }.into_any(),
                         Page::Primitives => view! { <examples::Primitives /> }.into_any(),
                         Page::Player => view! { <examples::Player /> }.into_any(),
+                        Page::StyleGuide => {
+                            const GUIDE: &str = include_str!("../../docs/style-guide.md");
+                            let body = GUIDE.split_once('\n').map_or(GUIDE, |(_, body)| body);
+                            view! { <Section><Markdown source=body /></Section> }.into_any()
+                        }
                         Page::Themes => view! {
                             <ThemeSelector selected=theme name="demo-theme" label="Color palettes"
                                 description="Choose a palette to preview every component. Your selection is saved in this browser."
