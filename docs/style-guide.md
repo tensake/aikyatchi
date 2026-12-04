@@ -2,11 +2,17 @@
 
 ## Sections and layout
 
+### Surfaces
+
 Use `Section` for related content. Give each section a contrasting theme surface and spacing around its contents. Keep section and card outlines borderless. Use the page background, `--ak-surface`, and `--ak-subtle` to distinguish nested areas. Reserve dividers for meaningful boundaries inside an area.
+
+### Layout and theme
 
 Start with `ThemeScope` and use the theme's color, spacing, and radius tokens. Use `.ak-stack`, `.ak-cluster`, or `.ak-grid` for common layouts. Keep headings descriptive and use visible labels for actions and controls.
 
 ## Notes and status
+
+### Explanatory notes
 
 Write explanatory notes with `Markdown` and its `[!NOTE]` alert.
 
@@ -14,6 +20,8 @@ Write explanatory notes with `Markdown` and its `[!NOTE]` alert.
 > [!NOTE]
 > Your next import will appear in Recent activity.
 ```
+
+### Status feedback
 
 Use `Badge` for compact tags and statuses. Pair the tone with explicit text such as **Synced** or **Pending**. Use `Notice` for live feedback such as a save result, and `EmptyState` when there is no content to display.
 

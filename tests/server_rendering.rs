@@ -308,3 +308,43 @@ fn chart_series_and_new_controls_render_without_browser_enhancement() {
     }
     assert!(!html.contains("href=\"/second\""));
 }
+
+#[test]
+fn hierarchical_navigation_and_new_charts_have_server_fallbacks() {
+    let owner = Owner::new();
+    let html = owner.with(|| {
+        let active = NavTreeItem::from(NavItem::new("charts", "Charts", "/charts"))
+            .with_children(vec![NavItem::new("radar", "Radar", "/charts/radar").into()]);
+        let closed = NavTreeItem::from(NavItem::new("forms", "Forms", "/forms"))
+            .with_children(vec![NavItem::new("input", "Input", "/forms/input").into()]);
+        let source = "## Setup\n\n### Install\n\n## Setup";
+        view! {
+            <NavTree label="Navigation" items=vec![active,closed] current="radar" />
+            <DocumentationOutline headings=markdown_outline(source,"doc-") />
+            <Markdown source=source heading_prefix="doc-" />
+            <LineChart label="Range" points=vec![ChartPoint::new("a","April",4.0),ChartPoint::new("m","May",5.0)]
+                range=ChartRangeOptions::default() />
+            <RadarChart label="Skills" axes=vec![RadarAxis::new("a","Analysis",100.0),RadarAxis::new("b","Build",100.0),RadarAxis::new("c","Care",100.0)]
+                series=vec![RadarSeries::new("This month",[("a",57.0),("b",100.0)],"var(--ak-accent)")] />
+            <HeatmapChart label="Activity" columns=vec![HeatmapCategory::new("w","Week 1")]
+                rows=vec![HeatmapCategory::new("mon","Monday"),HeatmapCategory::new("tue","Tuesday")]
+                cells=vec![HeatmapCell::new("w","mon",0.0)] />
+        }.to_html()
+    });
+    for expected in [
+        "href=\"/charts/radar\"",
+        "aria-current=\"page\"",
+        "inert",
+        "href=\"#doc-install\"",
+        "id=\"doc-setup-2\"",
+        "data-ak-chart-range",
+        "aria-valuetext=\"April\"",
+        "data-ak-data-plot=\"radar\"",
+        "Analysis · This month: 57.0",
+        "data-ak-data-plot=\"heatmap\"",
+        "Week 1 · Monday: 0",
+        "Week 1 · Tuesday: No data",
+    ] {
+        assert!(html.contains(expected), "missing markup {expected:?}");
+    }
+}
