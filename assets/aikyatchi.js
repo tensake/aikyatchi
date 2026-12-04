@@ -418,7 +418,7 @@ function enhanceChart(root) {
 
   function hide() {
     guide.hidden = tooltip.hidden = true;
-    if (highlight) highlight.hidden = true;
+    highlight?.removeAttribute("data-active");
     inspectedColumn?.removeAttribute("data-inspected");
     inspectedColumn = null;
     hoverX = null;
@@ -501,9 +501,19 @@ function enhanceChart(root) {
         column?.setAttribute("data-inspected", "");
         inspectedColumn = column;
       }
-      highlight.style.width = `${100 / target.marks.length}%`;
-      highlight.style.transform = `translateX(${index * 100}%)`;
-      highlight.hidden = !target.column_highlight;
+      if (target.column_highlight) {
+        const entering = motion.matches && !highlight.hasAttribute("data-active");
+        if (entering) highlight.style.transitionProperty = "opacity";
+        highlight.hidden = false;
+        highlight.style.width = `${100 / target.marks.length}%`;
+        highlight.style.transform = `translateX(${index * 100}%)`;
+        if (entering) {
+          // Apply the new position before restoring the slide transition.
+          highlight.getBoundingClientRect();
+          highlight.style.removeProperty("transition-property");
+        }
+      }
+      highlight.toggleAttribute("data-active", target.column_highlight);
     }
     hoverX = snapped || fraction === null ? mark.x : fraction * 1000;
     placeHoverDots();
@@ -688,6 +698,7 @@ function enhanceChart(root) {
     plot.removeAttribute("aria-description");
     root.removeAttribute("data-ak-enhanced");
     hide();
+    if (highlight) highlight.hidden = true;
   };
 }
 

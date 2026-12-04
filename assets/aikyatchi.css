@@ -420,11 +420,14 @@
   border-radius: var(--ak-chart-highlight-radius, .4rem);
   background: var(--ak-chart-highlight, color-mix(in srgb, var(--ak-chart-color) 24%, transparent));
   pointer-events: none;
+  opacity: 0;
 }
+.ak-ui .ak-chart-column-highlight[data-active] { opacity: 1; }
 .ak-ui .ak-chart-plot > svg { position: relative; }
 @media (prefers-reduced-motion: no-preference) {
   .ak-ui .ak-chart-column-highlight {
-    transition: transform var(--ak-chart-highlight-duration, 300ms) cubic-bezier(.28, .12, .24, 1);
+    transition: transform var(--ak-chart-highlight-duration, 300ms) cubic-bezier(.28, .12, .24, 1),
+      opacity 150ms ease-out;
   }
 }
 .ak-ui [data-ak-chart="column"] [data-ak-annotations] { overflow: clip; }
