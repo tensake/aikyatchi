@@ -49,6 +49,7 @@ pub fn NavList(
     #[prop(into)] current: Signal<String>,
     #[prop(into)] label: String,
     #[prop(optional)] motion: NavMotion,
+    #[prop(optional)] icons_only: bool,
     /// Keep the active page's background visible while the moving pill is elsewhere.
     #[prop(default = true.into(), into)]
     persistent_highlight: Signal<bool>,
@@ -61,6 +62,7 @@ pub fn NavList(
         motion,
         class,
         "pill",
+        icons_only,
         persistent_highlight,
     )
 }
@@ -81,6 +83,7 @@ pub fn UnderlineNav(
         motion,
         class,
         "underline",
+        false,
         true.into(),
     )
 }
@@ -136,19 +139,22 @@ fn navigation(
     motion: NavMotion,
     class: String,
     variant: &'static str,
+    icons_only: bool,
     persistent_highlight: Signal<bool>,
 ) -> impl IntoView {
     let items = items
         .into_iter()
         .map(|item| {
+            let hide_label = icons_only && item.icon.is_some();
+            let title = hide_label.then(|| item.label.clone());
             view! {
                 <li>
-                    <a href=item.href draggable="false" data-ak-nav-item=""
+                    <a href=item.href title=title draggable="false" data-ak-nav-item=""
                         aria-current=move || (current.read().as_str() == item.key).then_some("page")>
                         {item.icon.map(|icon| view! {
                             <span class="ak-nav-icon" aria-hidden="true">{icon()}</span>
                         })}
-                        <span>{item.label}</span>
+                        <span class:ak-visually-hidden=hide_label>{item.label}</span>
                     </a>
                 </li>
             }

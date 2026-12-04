@@ -277,6 +277,9 @@ fn chart_series_and_new_controls_render_without_browser_enhancement() {
                     series_label="Reading" series=vec![LineSeries::new(
                         "listening", "Listening", vec![ChartPoint::new("t", "Tuesday", 12.0)], "var(--ak-secondary)"
                     )] legend=LegendPlacement::Left />
+                <ColumnChart label="Daily change"
+                    points=vec![ChartPoint::new("m", "Monday", -3.0), ChartPoint::new("t", "Tuesday", None)]
+                    options=ChartOptions { column_entry: ColumnEntry::Staggered, ..Default::default() } />
                 <PieChart label="Share" slices=vec![PieSlice::new("m", "Monday", 4.0)]
                     options=PieOptions { hole: 0.65, ..Default::default() } />
                 <SearchInput id="search-test" label="Find a title" action="/search" value="sun".to_owned() />
@@ -294,6 +297,10 @@ fn chart_series_and_new_controls_render_without_browser_enhancement() {
         "scope=\"row\">Tuesday</th>",
         "scope=\"row\">Monday</th>",
         ">No data</td>",
+        "data-ak-column-highlight",
+        "--ak-column-label-width:",
+        "--ak-column-label-height:",
+        ">-3</span>",
         "fill-rule=\"evenodd\"",
         "100.0%",
         "action=\"/search\"",

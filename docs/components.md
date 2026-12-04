@@ -35,6 +35,9 @@ The series uses equal-width category slots in the order supplied. Give each poin
 | `negative_color`, `column_opacity` | Series color, 0.75 | Give negative columns their own color and set the opacity of all columns. |
 | `height`, `line_width` | 256 px, 2 px | Controls plot height and line stroke. |
 | `column_width`, `column_radius` | 0.68, 3 SVG units | Controls width as a fraction of a slot and corner roundness. |
+| `column_entry` | `ColumnEntry::Grow` | Columns can rise together with `Grow`, rise and fade left to right with `Staggered`, or appear immediately with `None`. Updates still use `update_ms`. |
+| `show_column_values` | `true` | Shows formatted values inside columns with enough space. |
+| `show_column_highlight` | `true` | Slides a highlight between category slots during inspection. |
 | `unit`, `precision` | Empty, 2 | Appends a suffix and limits displayed fractional digits. Add a leading space to units such as `" h"`. |
 | `format_value` | None | Optional function that formats values and Y ticks, including units. |
 | `entry_ms`, `update_ms` | 460, 360 | Configures entry rise and interpolation between frames. A zero duration jumps to the final state. |
@@ -42,7 +45,9 @@ The series uses equal-width category slots in the order supplied. Give each poin
 | `show_data_table` | `true` | Provides a disclosure with the same data in a table. |
 | `empty_message` | `No data in this range` | Displays when every value and annotation is unavailable. |
 
-Update `points` or `options` on the mounted chart to animate between frames. Existing keys move from their visible positions and new values rise from the baseline. The vertical guide and tooltip track the pointer within a slot while the tooltip reads the nearest category. On line charts the dot tracks the guide’s intersection with the rendered line. Touch toggles inspection on tap. Focus the plot and use Left, Right, Home, End, or Escape to inspect or dismiss.
+Column entry motion starts when the plot first comes into view. All categories fit the available width. Narrow columns omit inline labels and retain values in the tooltip and table. Short nonzero bars place their value beside the tip. Zeroes remain available in the tooltip and data table. Pointer and keyboard inspection move a borderless tinted band between categories. The tooltip follows the pointer on both axes. The inspected bar brightens over 220 ms and eases back to its series color on exit. Set `--ak-chart-value-font` to customize the numeric typeface.
+
+Update `points` or `options` on the mounted chart to animate between frames. Updates within a range interpolate from the visible series. Columns slide and resize around shared dates, with new bars rising and departing bars shrinking to the baseline. Line charts morph between date ranges, keeping shared dates aligned and moving intermediate points in order. On line charts the vertical guide tracks the pointer and the dot follows its intersection with the rendered line. On column charts the highlight follows the selected category and the tooltip tracks the pointer. Full values remain in the tooltip and data table when columns are small. Reduced-motion preferences skip the entry, update and highlight travel. Customize the highlight with `--ak-chart-highlight`, `--ak-chart-highlight-radius` and `--ak-chart-highlight-duration`, and the labels with `--ak-chart-column-value-color`. Touch toggles inspection on tap. Focus the plot and use Left, Right, Home, End, or Escape to inspect or dismiss.
 
 ### Multiple lines and legends
 
@@ -196,7 +201,7 @@ view! {
 }
 ```
 
-`NavList` is the vertical pill variant. `UnderlineNav` is horizontal and accommodates wrapped items. Both accept `items`, `current`, a landmark `label`, and optional `motion`. A `NavItem` contains `key`, `label`, and `href`. Use `with_icon(fn() -> AnyView)` for decorative icons. Set `current` to the route's matching key to mark the anchor as the current page. `NavList` accepts `persistent_highlight`, which defaults to true and accepts a boolean or signal. Set it to false to hide the fixed background while the moving pill is elsewhere. The active label retains its accent and current-page semantics.
+`NavList` is the vertical pill variant. `UnderlineNav` is horizontal and accommodates wrapped items. Both accept `items`, `current`, a landmark `label`, and optional `motion`. A `NavItem` contains `key`, `label`, and `href`. Use `with_icon(fn() -> AnyView)` for decorative icons. Set `icons_only=true` on `NavList` for a compact rail. Links with icons keep an accessible name and a hover title. Set `current` to the route's matching key to mark the anchor as the current page. `NavList` accepts `persistent_highlight`, which defaults to true and accepts a boolean or signal. Set it to false to hide the fixed background while the moving pill is elsewhere. The active label retains its accent and current-page semantics.
 
 `NavActionList` uses the same vertical pill for button actions such as choosing a track. Pass a group `label` and render `NavActionItem` children with a `label`, a reactive `current` flag, an `on_press` callback, and an optional `icon` slot. The pill follows the current action while hovered and keyboard-focused rows receive their own highlight. Use stable keys when rendering a reorderable list.
 
@@ -543,3 +548,28 @@ Wrap `MediaPlayer` in `PlayerLayout` and supply a `PlayerCueSidebar` in its `sid
 
 - `PlayerCueSidebar` accepts `title`, `open`, `cues: Signal<Vec<PlayerCueItem>>`, optional `active_key: Signal<Option<String>>`, optional `row_actions: Signal<Vec<PlayerCueAction>>`, `on_select`, `on_row_action`, and `on_close`.
 - The header shows a live item count badge; rows highlight the active cue, smoothly auto-scroll within the sidebar list when the active cue changes, and reveal compact inline per-row action buttons on hover, focus, or active state.
+
+### Forecast lines and report layouts
+
+Pass ordered numeric point keys (for example epoch days) and set `ChartOptions::numeric_key_spacing` to space observations by elapsed time. Supply a point key in `projected_after` to draw dotted continuations for every series from that observation. Set `projection_label` to add a named vertical guide at that date. Use the same keys across series and give points human-readable labels for tooltips and short month/year axis labels. Missing observations can use `None`. The legend, data table, annotations, keyboard inspection, fills and update motion work as in LineChart.
+
+| Component | Configuration |
+| --- | --- |
+| Reveal | A reactive `open` signal animates content height. Closed content is inert. Set `--ak-reveal-ms` to tune timing. |
+| PanelGrid | Supply panel children and a minimum column width with `min_rem`. |
+| GoalProgress | Supply a label, current and target values, a formatted reading, and optional remaining text. |
+| PreferenceGroup | Groups related controls under a fieldset legend. |
+| MediaShelf | Set preferred and maximum card widths with `card_rem` and `max_rem`. |
+| ActionList | Supply a label and list items containing metadata and controls. |
+| FilterMenu | Supply the summary label and filter controls. Uses native disclosure. |
+| CollectionDialog | Mount when open. Supply an accessible label, children and an `on_close` callback to unmount on Escape or backdrop dismissal. Set `--ak-dialog-width` for the maximum width. |
+
+MotionRegion animates changes to its reactive state key while keeping its child nodes mounted. Existing landmarks can opt into the same effect with a reactive data-ak-motion attribute. Reveal and MotionRegion respect reduced motion.
+
+TrendCard arranges a title and description with optional controls and summary slots above its chart. MilestoneCard accepts reactive estimate, complete and upcoming states plus progress rows as children. ChoiceTile accepts a native radio name and value, selected signal, select callback, text, optional unit and an icon child.
+
+Enable `ChartOptions::show_annotation_labels` to show milestone names alongside the markers. All annotations remain available in the tooltip and chart data.
+
+For a calendar axis, enable `explicit_axis_labels` and set `ChartPoint::axis_label` only on the desired dates. Set `emphasis_marker` on an annotated point for a target symbol, and `annotation_snap_px` to the pointer capture radius in pixels. Pass `data_summary` to LineChart to include a milestone list above the readings in its data disclosure.
+
+For a numeric calendar axis, pass `ChartOptions::bands` with labeled start and end keys and a theme color. Bands clip to the active range as the overview handles move.

@@ -209,7 +209,7 @@ fn App() -> impl IntoView {
                     <NavTree items=nav_items() current=page_key label="Components" />
                 </div>
                 <div class="demo-rail-footer">
-                    <Link class="demo-docs" href="https://github.com/kouzan-org/aikyatchi/tree/main/docs">
+                    <Link class="demo-docs" href="https://github.com/tensake/aikyatchi/tree/main/docs">
                         <span>{icon("M4 5h6l2 2 2-2h6v13h-6l-2 2-2-2H4zM12 7v13")}</span>
                         "Documentation"
                     </Link>
