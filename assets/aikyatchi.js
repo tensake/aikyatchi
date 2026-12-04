@@ -75,11 +75,12 @@ function linePaths(marks, baseline, curve, profile) {
 }
 
 function lineYAt(frame, x) {
-  const index = frame.marks.findIndex((mark) => mark.x >= x);
-  const end = frame.marks[index];
+  const marks = frame.lineMarks ?? frame.marks;
+  const index = marks.findIndex((mark) => mark.x >= x);
+  const end = marks[index];
   if (!end) return null;
   if (end.x === x) return end.y;
-  const start = frame.marks[index - 1];
+  const start = marks[index - 1];
   if (start?.y == null || end.y === null) return null;
   const fraction = (x - start.x) / (end.x - start.x);
   if (!frame.profile && frame.curve === "step") return start.y;
@@ -102,70 +103,140 @@ function initialChartFrame(target) {
     marks: target.marks.map((mark) => ({
       ...mark,
       y: mark.y === null ? null : target.baseline,
+      opacity: 0,
       marker: mark.marker === null ? null : target.baseline,
     })),
   };
 }
 
-function chartTransition(from, target, isLine) {
-  const old = new Map(from.marks.map((mark) => [mark.key, mark]));
-  const next = new Map(target.marks.map((mark) => [mark.key, mark]));
-  const leaving = from.marks.filter(({ key }) => !next.has(key));
-  const joins = new Map();
-  if (isLine && leaving.length) {
-    // Collapse disappearing line segments onto their nearest retained endpoint.
-    for (const marks of [from.marks, [...from.marks].reverse()]) {
-      let neighbor;
-      for (const mark of marks) {
-        const targetMark = next.get(mark.key);
-        if (targetMark?.y != null) neighbor = { from: mark, to: targetMark };
-        else if (!targetMark && neighbor) {
-          const earlier = joins.get(mark.key);
-          if (!earlier || Math.abs(neighbor.from.x - mark.x) < Math.abs(earlier.from.x - mark.x)) {
-            joins.set(mark.key, neighbor);
-          }
-        }
-      }
+function linePairs(previous, next) {
+  const indices = new Map(previous.map((mark, index) => [mark.key, index]));
+  const anchors = [[0, 0]];
+  for (const [index, mark] of next.entries()) {
+    const oldIndex = indices.get(mark.key);
+    if (oldIndex !== undefined && oldIndex >= anchors.at(-1)[0]) anchors.push([oldIndex, index]);
+  }
+  anchors.push([previous.length - 1, next.length - 1]);
+  const pairs = [[previous[0], next[0]]];
+  for (let i = 1; i < anchors.length; i++) {
+    const [a, b] = anchors[i - 1];
+    const [c, d] = anchors[i];
+    const steps = Math.max(c - a, d - b);
+    for (let step = 1; step <= steps; step++) {
+      pairs.push([
+        previous[a + Math.round((c - a) * step / steps)],
+        next[b + Math.round((d - b) * step / steps)],
+      ]);
     }
   }
-  const plans = [...target.marks, ...leaving].map((mark) => {
+  return pairs;
+}
+
+function lineSegments(marks) {
+  const segments = [];
+  let segment;
+  for (const mark of marks) {
+    if (mark.y === null) {
+      segment = null;
+      continue;
+    }
+    if (!segment) {
+      segment = [];
+      segments.push(segment);
+    }
+    segment.push(mark);
+  }
+  return segments;
+}
+
+function lineMorph(from, target) {
+  const before = lineSegments(from.lineMarks ?? from.marks);
+  const after = lineSegments(target.marks);
+  const sourceRun = new Map();
+  before.forEach((run, index) => run.forEach(mark => sourceRun.set(mark.key, index)));
+  const runs = [];
+  let oldIndex = 0, newIndex = 0;
+  function pairUntil(oldEnd, newEnd) {
+    while (oldIndex < oldEnd || newIndex < newEnd) {
+      const oldRun = oldIndex < oldEnd ? before[oldIndex++] : [];
+      const newRun = newIndex < newEnd ? after[newIndex++] : [];
+      runs.push(linePairs(oldRun.length ? oldRun : [newRun[0]], newRun.length ? newRun : [oldRun[0]]));
+    }
+  }
+  for (const [index, run] of after.entries()) {
+    const shared = run.find(mark => sourceRun.get(mark.key) >= oldIndex);
+    if (!shared) continue;
+    pairUntil(sourceRun.get(shared.key), index);
+    runs.push(linePairs(before[oldIndex++], after[newIndex++]));
+  }
+  pairUntil(before.length, after.length);
+  return t => {
+    const marks = [];
+    for (const run of runs) {
+      if (marks.length) marks.push({ x: marks.at(-1).x, y: null });
+      for (const [a, b] of run) {
+        marks.push({ key: b.key, x: mix(a.x, b.x, t), y: mix(a.y, b.y, t) });
+      }
+    }
+    return marks;
+  };
+}
+
+function changedRange(from, target) {
+  return from.marks.length !== target.marks.length || target.marks.some((mark, index) =>
+    mark.key !== from.marks[index].key || (mark.y === null) !== (from.marks[index].y === null));
+}
+
+function chartTransition(from, target, line = false) {
+  const old = new Map(from.marks.map(mark => [mark.key, mark]));
+  const morph = line && (from.lineMarks || changedRange(from, target))
+    ? lineMorph(from, target) : null;
+  const incoming = new Set(target.marks.map(mark => mark.key));
+  const departing = line ? [] : from.marks.filter(mark => !incoming.has(mark.key));
+  const anchor = !line && target.marks.find(mark => old.has(mark.key));
+  const origin = anchor && old.get(anchor.key);
+  const scale = from.width > 0 && target.width > 0 ? target.width / from.width : 1;
+  const plans = [...target.marks, ...departing].map(mark => {
+    const leaves = !incoming.has(mark.key);
     const previous = old.get(mark.key);
-    const exits = !next.has(mark.key);
-    const join = joins.get(mark.key)?.to;
     return {
       ...mark,
       dot: mark.dot || previous?.dot,
-      fromX: previous?.x ?? mark.x,
-      endX: join?.x ?? mark.x,
+      fromX: previous?.x ?? (anchor ? origin.x + (mark.x - anchor.x) / scale : mark.x),
+      endX: leaves && anchor ? anchor.x + (mark.x - origin.x) * scale : mark.x,
       startY: previous?.y ?? from.baseline,
-      endY: exits ? join?.y ?? target.baseline : mark.y ?? target.baseline,
+      endY: leaves ? target.baseline : mark.y ?? target.baseline,
       hasY: mark.y !== null || previous?.y != null,
       startMarker: previous?.marker ?? from.baseline,
-      endMarker: exits ? target.baseline : mark.marker ?? target.baseline,
+      endMarker: mark.marker ?? target.baseline,
       hasMarker: mark.marker !== null || previous?.marker != null,
       startOpacity: previous?.opacity ?? (previous ? 1 : 0),
-      endOpacity: exits ? 0 : 1,
+      endOpacity: leaves ? 0 : 1,
     };
   });
-  const sameOrder = leaving.length === 0 && from.marks.length === target.marks.length
-    && from.marks.every(({ key }, index) => key === target.marks[index].key);
   const fromProfile = from.profile ?? curveProfiles[from.curve];
   const toProfile = curveProfiles[target.curve];
   const morphCurve = from.profile || from.curve !== target.curve;
   return (t) => {
+    if (t <= 0) return from;
     if (t >= 1) return target;
     const marks = plans.map((mark) => ({
       key: mark.key,
+      value: mark.value,
+      is_zero: mark.is_zero,
       x: mix(mark.fromX, mark.endX, t),
       y: mark.hasY ? mix(mark.startY, mark.endY, t) : null,
+      marker_label: mark.marker_label,
+      emphasis_marker: mark.emphasis_marker,
       marker: mark.hasMarker ? mix(mark.startMarker, mark.endMarker, t) : null,
       opacity: mix(mark.startOpacity, mark.endOpacity, t),
       dot: mark.dot,
     }));
-    if (!sameOrder) marks.sort((a, b) => a.x - b.x);
     return {
       ...target,
       marks,
+      lineMarks: morph?.(t),
+      projection_x: target.projection_x == null ? null : mix(from.projection_x ?? target.projection_x, target.projection_x, t),
       width: mix(from.width, target.width, t),
       baseline: mix(from.baseline, target.baseline, t),
       line_width: mix(from.line_width, target.line_width, t),
@@ -176,10 +247,21 @@ function chartTransition(from, target, isLine) {
   };
 }
 
+function closestChartMark(marks, x) {
+  let low = 0, high = marks.length - 1;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if ((marks[mid].x + marks[mid + 1].x) / 2 <= x) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 function enhanceChart(root) {
   const plot = root.querySelector("[data-ak-plot]");
   const series = root.querySelector("[data-ak-series]");
   const guide = root.querySelector("[data-ak-guide]");
+  const highlight = root.querySelector("[data-ak-column-highlight]");
   const hoverDot = root.querySelector("[data-ak-hover-dot]");
   const annotations = root.querySelector("[data-ak-annotations]");
   const tooltip = root.querySelector("[data-ak-tooltip]");
@@ -204,6 +286,9 @@ function enhanceChart(root) {
   let keyboardIndex = null;
   let tooltipKey;
   let hoverX = null;
+  let snapMarkers = [];
+  let inspectedColumn;
+  let awaitingEntry = !isLine;
 
   function placeDot(dot, frame) {
     if (!dot) return;
@@ -216,13 +301,25 @@ function enhanceChart(root) {
 
   function placeHoverDots() {
     placeDot(hoverDot, displayed);
-    for (const item of extras.values()) placeDot(item.dot, item.displayed);
+    for (const item of extras.values()) if (!item.exit) placeDot(item.dot, item.displayed);
   }
 
-  function drawSeries(frame, { area, line, nodes, marksLayer }) {
+  function drawSeries(frame, item) {
+    const { area, line, nodes, marksLayer } = item;
     if (isLine) {
-      const paths = linePaths(frame.marks, frame.baseline, frame.curve, frame.profile);
+      const paths = linePaths(frame.lineMarks ?? frame.marks, frame.baseline, frame.curve, frame.profile);
       attrs(line, { d: paths.line, "stroke-width": frame.line_width });
+      if (frame.projection_x != null) {
+        const boundary = frame.projection_x / 10;
+        item.projection ??= svg(item.layer, "path", "ak-chart-line ak-chart-projection");
+        attrs(item.projection, { d: paths.line, "stroke-width": frame.line_width, "stroke-dasharray": "2 5", "stroke-linecap": "round" });
+        line.style.clipPath = `inset(-1% ${100-boundary}% -1% -1%)`;
+        item.projection.style.clipPath = `inset(-1% -1% -1% ${boundary}%)`;
+      } else if (item.projection) {
+        item.projection.remove();
+        item.projection = null;
+        line.style.removeProperty("clip-path");
+      }
       const fillVisibility = frame.fillVisibility ?? Number(frame.fill);
       area.style.setProperty("--ak-fill-visibility", fillVisibility);
       area.setAttribute("d", fillVisibility ? paths.area : "");
@@ -242,6 +339,25 @@ function enhanceChart(root) {
         item.value ??= isLine
           ? svg(item.group, "circle", "ak-chart-dot")
           : svg(item.group, "rect", "ak-chart-column");
+        if (!isLine && frame.column_values && !mark.is_zero) {
+          if (!item.label) {
+            item.label = document.createElement("span");
+            item.label.className = "ak-chart-column-value";
+            item.label.append(document.createElement("span"));
+            annotations.append(item.label);
+          }
+          const style = item.label.style;
+          if (item.label.firstChild.textContent !== mark.value) {
+            item.label.firstChild.textContent = mark.value;
+            style.setProperty("--ak-column-characters", Array.from(mark.value).length);
+          }
+          item.label.toggleAttribute("data-negative", mark.y > frame.baseline);
+          style.left = `${(mark.x - frame.width / 2) / 10}%`;
+          style.setProperty("--ak-column-label-width", `${frame.width / 10}%`);
+          style.top = `${Math.min(mark.y, frame.baseline) / 3}%`;
+          style.setProperty("--ak-column-label-height", `${Math.abs(mark.y - frame.baseline) / 3}%`);
+          style.opacity = mark.opacity ?? 1;
+        }
         if (isLine) attrs(item.value, { cx: mark.x, cy: mark.y, r: 4 });
         else {
           item.value.toggleAttribute("data-negative", mark.y > frame.baseline);
@@ -257,12 +373,20 @@ function enhanceChart(root) {
         item.value.remove();
         item.value = null;
       }
+      if ((!drawValue || !frame.column_values || mark.is_zero) && item.label) {
+        item.label.remove();
+        item.label = null;
+      }
       if (mark.marker !== null) {
         if (!item.marker) {
           item.marker = document.createElement("span");
           item.marker.className = "ak-chart-annotation";
           annotations.append(item.marker);
         }
+        item.marker.toggleAttribute("data-emphasis", !!mark.emphasis_marker);
+        item.marker.toggleAttribute("data-end", mark.x > 900);
+        if (mark.marker_label) item.marker.dataset.label = mark.marker_label;
+        else item.marker.removeAttribute("data-label");
         item.marker.style.left = `${mark.x / 10}%`;
         item.marker.style.top = `${mark.marker / 3}%`;
         item.marker.style.opacity = mark.opacity ?? 1;
@@ -275,6 +399,7 @@ function enhanceChart(root) {
       if (!present.has(key)) {
         item.group.remove();
         item.marker?.remove();
+        item.label?.remove();
         nodes.delete(key);
       }
     }
@@ -293,6 +418,9 @@ function enhanceChart(root) {
 
   function hide() {
     guide.hidden = tooltip.hidden = true;
+    if (highlight) highlight.hidden = true;
+    inspectedColumn?.removeAttribute("data-inspected");
+    inspectedColumn = null;
     hoverX = null;
     placeHoverDots();
     tooltipKey = undefined;
@@ -306,13 +434,38 @@ function enhanceChart(root) {
     }
     const rect = plot.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const fraction = pointer ? clamp((pointer.x - rect.left) / rect.width, 0, 1) : null;
-    const index = fraction === null
+    let fraction = pointer ? clamp((pointer.x - rect.left) / rect.width, 0, 1) : null;
+    const band = pointer?.band;
+    if (band?.isConnected) {
+      const start = Number(band.dataset.akBandStart);
+      const end = Number(band.dataset.akBandEnd);
+      const middle = (start + end) / 2;
+      let nearest;
+      for (const mark of target.marks) {
+        const date = Number(mark.key);
+        if (date >= start && date < end && (!nearest || Math.abs(date - middle) < Math.abs(Number(nearest.key) - middle))) nearest = mark;
+      }
+      if (nearest) fraction = nearest.x / 1000;
+    }
+    let snapped;
+    if (pointer && !band && target.annotation_snap_px) {
+      let closest = target.annotation_snap_px;
+      for (const candidate of snapMarkers) {
+        const distance = Math.hypot(pointer.x - rect.left - candidate.mark.x * rect.width / 1000,
+          pointer.y - rect.top - candidate.mark.marker * rect.height / 300);
+        if (distance <= closest) {
+          closest = distance;
+          snapped = candidate;
+        }
+      }
+    }
+    plot.toggleAttribute("data-snap-enabled", !!target.annotation_snap_px);
+    const index = snapped ? snapped.index : fraction === null
       ? clamp(keyboardIndex, 0, target.marks.length - 1)
-      : Math.min(target.marks.length - 1, Math.floor(fraction * target.marks.length));
+      : closestChartMark(target.marks, fraction * 1000);
     const mark = target.marks[index];
-    const x = fraction === null ? mark.x / 1000 * rect.width : fraction * rect.width;
-    const y = pointer ? clamp(pointer.y - rect.top, 0, rect.height) : 10;
+    const x = snapped || fraction === null ? mark.x / 1000 * rect.width : fraction * rect.width;
+    const y = pointer ? clamp(pointer.y - rect.top, 0, rect.height) : (mark.y ?? target.baseline) * rect.height / 300;
     if (tooltipKey !== mark) {
       const title = document.createElement("strong");
       title.textContent = mark.label;
@@ -338,18 +491,33 @@ function enhanceChart(root) {
       const message = Array.from(tooltip.children, node => node.textContent).join(". ");
       if (status.textContent !== message) status.textContent = message;
     }
-    guide.hidden = tooltip.hidden = false;
-    guide.style.left = `${x}px`;
-    hoverX = fraction === null ? mark.x : fraction * 1000;
+    tooltip.hidden = false;
+    guide.hidden = !isLine;
+    if (isLine) guide.style.left = `${x}px`;
+    if (highlight) {
+      const column = target.column_highlight ? primary.nodes.get(mark.key)?.value : null;
+      if (column !== inspectedColumn) {
+        inspectedColumn?.removeAttribute("data-inspected");
+        column?.setAttribute("data-inspected", "");
+        inspectedColumn = column;
+      }
+      highlight.style.width = `${100 / target.marks.length}%`;
+      highlight.style.transform = `translateX(${index * 100}%)`;
+      highlight.hidden = !target.column_highlight;
+    }
+    hoverX = snapped || fraction === null ? mark.x : fraction * 1000;
     placeHoverDots();
     const popup = tooltip.getBoundingClientRect();
-    const left = x + popup.width + 14 <= rect.width ? x + 14 : x - popup.width - 14;
+    const viewport = plot.closest("[data-ak-chart-legend-layout]").getBoundingClientRect();
+    const start = Math.max(0, viewport.left - rect.left);
+    const end = Math.min(rect.width, viewport.right - rect.left);
+    const left = x + popup.width + 14 <= end ? x + 14 : x - popup.width - 14;
     const top = y + popup.height + 12 <= rect.height ? y + 12 : y - popup.height - 12;
-    tooltip.style.left = `${clamp(left, 0, Math.max(0, rect.width - popup.width))}px`;
+    tooltip.style.left = `${clamp(left, start, Math.max(start, end - popup.width))}px`;
     tooltip.style.top = `${clamp(top, 0, Math.max(0, rect.height - popup.height))}px`;
   }
 
-  function refresh() {
+  function refresh(replay = false) {
     let next;
     try {
       next = JSON.parse(root.dataset.akFrame);
@@ -358,9 +526,14 @@ function enhanceChart(root) {
     }
     next.extra ??= [];
     cancel();
-    const from = displayed ?? initialChartFrame(next);
-    const duration = target ? next.update_ms : next.entry_ms;
+    const from = replay ? initialChartFrame(next) : displayed ?? initialChartFrame(next);
+    const entering = (!target || replay) && !isLine;
+    const staggered = entering && next.column_entry === "staggered";
+    const duration = awaitingEntry || (entering && next.column_entry === "none")
+      ? 0 : entering || !target ? next.entry_ms : next.update_ms;
     target = next;
+    snapMarkers = next.annotation_snap_px ? [next, ...next.extra.map(series => series.frame)]
+      .flatMap(frame => frame.marks.flatMap((mark, index) => mark.marker == null ? [] : [{ mark, index }])) : [];
     if (next.interactive && next.marks.length) {
       plot.tabIndex = 0;
       plot.setAttribute("aria-description", "Use arrow keys to inspect chart values.");
@@ -368,17 +541,41 @@ function enhanceChart(root) {
       plot.removeAttribute("tabindex");
       plot.removeAttribute("aria-description");
     }
-    const interpolate = chartTransition(from, next, isLine);
+    const interpolate = staggered
+      ? (_, progress) => ({
+        ...next,
+        marks: next.marks.map((mark, index) => {
+          if (mark.y === null) return mark;
+          const delay = .42 * index / Math.max(1, next.marks.length - 1);
+          const reveal = ease(clamp((progress - delay) / (1 - delay), 0, 1));
+          return { ...mark, y: mix(next.baseline, mark.y, reveal), opacity: reveal };
+        }),
+      })
+      : chartTransition(from, next, isLine);
     const activeKeys = new Set(next.extra.map(item => item.key));
     for (const [key, item] of extras) {
       if (activeKeys.has(key)) continue;
-      item.layer.remove();
-      item.dot.remove();
-      for (const node of item.nodes.values()) node.marker?.remove();
-      extras.delete(key);
+      if (item.exit) continue;
+      const remove = () => {
+        item.layer.remove();
+        item.dot.remove();
+        for (const node of item.nodes.values()) node.marker?.remove();
+        extras.delete(key);
+      };
+      item.dot.hidden = true;
+      for (const node of item.nodes.values()) if (node.marker) node.marker.hidden = true;
+      if (motion.matches && duration > 0) {
+        item.exit = item.layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: Math.min(duration, 220), easing: "ease-out" });
+        item.exit.onfinish = remove;
+      } else remove();
     }
     const transitions = next.extra.map(({ key, color, frame, fill, fill_opacity, fill_gradient, line_width }) => {
       let item = extras.get(key);
+      if (item?.exit) {
+        item.exit.cancel();
+        item.exit = null;
+        for (const node of item.nodes.values()) if (node.marker) node.marker.hidden = false;
+      }
       if (!item) {
         item = createSeries(color);
         item.dot = document.createElement("span");
@@ -396,24 +593,35 @@ function enhanceChart(root) {
       const destination = { ...next, ...frame, fill, line_width };
       return [item, chartTransition(item.displayed ?? initialChartFrame(destination), destination, true)];
     });
-    const animate = duration && motion.matches;
-    draw(animate ? from : next, transitions, animate ? 0 : 1);
+    const animate = duration > 0 && motion.matches;
+    const waitForEntry = awaitingEntry && motion.matches && next.column_entry !== "none" && next.entry_ms > 0;
+    const enteringColumns = waitForEntry || (animate && (entering || annotations.hasAttribute("data-column-entering")));
+    annotations.toggleAttribute("data-column-entering", enteringColumns);
     root.toggleAttribute("data-ak-enhanced", true);
-    cancel = tween(duration, (t) => draw(interpolate(t), transitions, t), () => {});
+    if (waitForEntry) {
+      draw(initialChartFrame(next), transitions, 0);
+    } else {
+      draw(animate ? from : next, transitions, animate ? 0 : 1);
+      cancel = tween(duration, (t, progress) => draw(interpolate(t, progress), transitions, t), () => {
+        annotations.removeAttribute("data-column-entering");
+      });
+    }
     inspect();
   }
 
-  plot.addEventListener("pointermove", (event) => {
+  function trackPointer(event) {
     if (event.pointerType === "touch") return;
-    pointer = { x: event.clientX, y: event.clientY, touch: false };
+    pointer = { x: event.clientX, y: event.clientY, touch: false, band: event.target.closest?.("[data-ak-band-start]") };
     inspect();
-  }, events);
+  }
+  plot.addEventListener("pointerenter", trackPointer, events);
+  plot.addEventListener("pointermove", trackPointer, events);
   plot.addEventListener("pointerleave", (event) => {
     if (event.pointerType !== "touch") { pointer = null; inspect(); }
   }, events);
   plot.addEventListener("pointerdown", (event) => {
     if (event.pointerType !== "touch" || !target?.interactive) return;
-    pointer = pointer?.touch ? null : { x: event.clientX, y: event.clientY, touch: true };
+    pointer = pointer?.touch ? null : { x: event.clientX, y: event.clientY, touch: true, band: event.target.closest?.("[data-ak-band-start]") };
     inspect();
   }, events);
   plot.addEventListener("pointercancel", () => { pointer = null; inspect(); }, events);
@@ -444,15 +652,35 @@ function enhanceChart(root) {
     pointer = null;
     inspect();
   }, events);
-  const observer = new MutationObserver(refresh);
+  const visibility = isLine ? null : new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) {
+      awaitingEntry = false;
+      visibility.disconnect();
+      refresh(true);
+    }
+  });
+  visibility?.observe(plot);
+  function fitTicks() {
+    const axis = root.querySelector(".ak-chart-x-axis[data-explicit]");
+    if (!axis) return;
+    const ticks = Array.from(axis.children, node => ({node, box: node.getBoundingClientRect()}));
+    let right = -Infinity;
+    for (const {node, box} of ticks) {
+      const overlaps = box.left < right + 3;
+      node.toggleAttribute("data-crowded", overlaps);
+      if (!overlaps) right = box.right;
+    }
+  }
+  const observer = new MutationObserver(() => { refresh(); fitTicks(); });
   observer.observe(root, { attributes: true, attributeFilter: ["data-ak-frame"] });
-  const resize = new ResizeObserver(inspect);
+  const resize = new ResizeObserver(() => { inspect(); fitTicks(); });
   resize.observe(plot);
   refresh();
   return () => {
     controller.abort();
     observer.disconnect();
     resize.disconnect();
+    visibility?.disconnect();
     cancel();
     series.replaceChildren();
     annotations.replaceChildren();
@@ -2490,6 +2718,19 @@ function enhanceCarousel(root) {
   };
 }
 
+function enhanceMotion(root) {
+  let animation;
+  const observer = new MutationObserver(() => {
+    animation?.cancel();
+    if (motion.matches) animation = root.animate(
+      [{ opacity: .65, translate: "0 4px" }, { opacity: 1, translate: "0 0" }],
+      { duration: 200, easing: "ease-out" }
+    );
+  });
+  observer.observe(root, { attributes: true, attributeFilter: ["data-ak-motion"] });
+  return () => { observer.disconnect(); animation?.cancel(); };
+}
+
 function enhanceOutline(nav) {
   const controller = new AbortController();
   const events = { signal: controller.signal };
@@ -2718,6 +2959,7 @@ function enhanceDataPlot(root) {
 }
 
 const selector = [
+  "[data-ak-motion]",
   "[data-ak-chart]",
   "[data-ak-chart-range]",
   "[data-ak-outline]",
@@ -2754,6 +2996,7 @@ function mount(root) {
     : root.hasAttribute("data-ak-pie") ? enhancePie(root)
     : root.hasAttribute("data-ak-search") ? enhanceSearch(root)
     : root.hasAttribute("data-ak-carousel") ? enhanceCarousel(root)
+    : root.hasAttribute("data-ak-motion") ? enhanceMotion(root)
     : root.hasAttribute("data-ak-counter") ? enhanceCounter(root)
     : root.hasAttribute("data-ak-log") ? enhanceLog(root)
     : root.hasAttribute("data-ak-spinner") ? enhanceSpinner(root)
@@ -2826,6 +3069,8 @@ export function updateChart(current, next) {
   }
   const optional = [
     ["figcaption", "[data-ak-chart-legend-layout]", "before"],
+    [".ak-chart-bands", ".ak-chart-plot > svg", "before"],
+    [".ak-chart-boundary", ".ak-chart-plot > svg", "after"],
     [".ak-chart-y-title", ".ak-chart-y-axis", "before"],
     [".ak-chart-x-title", ".ak-chart-x-axis", "after"],
     [".ak-chart-data", "[data-ak-chart-legend-layout]", "after"],

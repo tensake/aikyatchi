@@ -31,7 +31,7 @@ Use `Badge` for compact tags and statuses. Pair the tone with explicit text such
 | --- | --- |
 | Actions and navigation | `Button` for actions, `Link` for destinations, and `NavList` or `UnderlineNav` for navigation groups. |
 | Forms | `Field` with a labeled native control, `Checkbox`, `SegmentedPicker`, `Slider`, or `SearchInput` as appropriate. |
-| Trends, deltas, and shares | `LineChart`, `ColumnChart`, or `PieChart`. Label charts and use a legend when the reader needs to distinguish series or slices. |
+| Trends, deltas, and shares | `LineChart`, `ColumnChart`, or `PieChart`. Label charts and use a legend when the reader needs to distinguish series or slices. Use column values for short ranges with enough room and leave the data table available for denser ranges. |
 | Records and activity | `Table` for structured records and `LogView` for chronological events. Use `Markdown` for prose and its inline tables. |
 | Progress and numbers | `ProgressBar` for completion, `LoadingSpinner` for indeterminate work, and `Counter` for changing metrics. |
 | Browsing and supplemental help | `Carousel` for horizontal shelves and `Tooltip` for short supplementary hints. Keep essential instructions visible. |

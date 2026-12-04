@@ -10,6 +10,7 @@ fn immersion_point(index: usize) -> ChartPoint {
     let day = index + 1;
     let mut point = ChartPoint::new(format!("nov-{day}"), format!("Nov {day}"), IMMERSION[index]);
     if day == 24 {
+        point.emphasis_marker = true;
         point.annotation = Some(ChartAnnotation {
             label: "Checkpoint".into(),
             value: 6.1,
@@ -29,7 +30,11 @@ pub fn LineExample() -> impl IntoView {
     let visible = Signal::derive(move || (30 - days.get()..30).map(immersion_point).collect());
     let total = Signal::derive(move || IMMERSION[30 - days.get()..].iter().sum::<f64>());
     let shape = RwSignal::new(false);
+    let projection = RwSignal::new(false);
     let line_options = Signal::derive(move || ChartOptions {
+        annotation_snap_px: 14,
+        projection_label: Some("Today".into()),
+        projected_after: projection.get().then(|| "nov-26".into()),
         height: 225,
         maximum: Some(12.0),
         unit: " h".into(),
@@ -94,6 +99,7 @@ pub fn LineExample() -> impl IntoView {
                         items=vec![PickerItem::new("bottom", "Bottom"), PickerItem::new("top", "Top"),
                             PickerItem::new("left", "Left"), PickerItem::new("right", "Right")]
                         selected=legend on_change=Callback::new(move |value| legend.set(value)) />
+                    <Checkbox label="Show projection" checked=projection on_change=Callback::new(move |value| projection.set(value)) />
                     <Checkbox label="Step line" checked=shape
                         on_change=Callback::new(move |checked| shape.set(checked)) />
                 </div>
@@ -128,9 +134,16 @@ pub fn ColumnsExample() -> impl IntoView {
         unit: " h".into(),
         ..Default::default()
     };
+    let staggered_options = ChartOptions {
+        column_entry: ColumnEntry::Staggered,
+        entry_ms: 720,
+        ..column_options.clone()
+    };
+    let staggered_points = delta.clone();
     view! {
             <Section title="Day-to-day change" description="Hours gained or lost compared with the previous day">
                 <ColumnChart label="Day-to-day change" points=delta options=column_options />
+                <ColumnChart label="Staggered entry" points=staggered_points options=staggered_options />
             </Section>
     }
 }
@@ -469,7 +482,7 @@ pub fn Primitives() -> impl IntoView {
                     <Button disabled=true>"Disabled"</Button>
                 </div>
                 <Divider />
-                <Link href="https://github.com/kouzan-org/aikyatchi/blob/main/docs/components.md">"Read the component reference"</Link>
+                <Link href="https://github.com/tensake/aikyatchi/blob/main/docs/components.md">"Read the component reference"</Link>
             </Section>
             <Section title="Search">
                 <SearchInput id="demo-library-search" label="Search the sample library" action="?view=library"

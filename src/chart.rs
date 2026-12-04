@@ -18,6 +18,7 @@ pub struct ChartPoint {
     pub key: String,
     pub label: String,
     pub axis_label: Option<String>,
+    pub emphasis_marker: bool,
     pub value: Option<f64>,
     pub detail: Option<String>,
     pub annotation: Option<ChartAnnotation>,
@@ -33,6 +34,7 @@ impl ChartPoint {
             key: key.into(),
             label: label.into(),
             axis_label: None,
+            emphasis_marker: false,
             value: value.into(),
             detail: None,
             annotation: None,
@@ -93,6 +95,15 @@ pub enum LineCurve {
     Step,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColumnEntry {
+    #[default]
+    Grow,
+    Staggered,
+    None,
+}
+
 #[derive(Clone, Debug)]
 pub struct ChartAxis {
     pub title: Option<String>,
@@ -100,8 +111,23 @@ pub struct ChartAxis {
     pub ticks: u8,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChartBand {
+    pub label: String,
+    pub start: f64,
+    pub end: f64,
+    pub color: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct ChartOptions {
+    pub show_annotation_labels: bool,
+    pub numeric_key_spacing: bool,
+    pub bands: Vec<ChartBand>,
+    pub projected_after: Option<String>,
+    pub projection_label: Option<String>,
+    pub explicit_axis_labels: bool,
+    pub annotation_snap_px: u8,
     pub x_axis: ChartAxis,
     pub y_axis: ChartAxis,
     /// Explicit bounds clip the plot. Automatic bounds include all finite values and annotations.
@@ -129,6 +155,9 @@ pub struct ChartOptions {
     /// Fraction of one slot occupied by a column, between 0 and 1.
     pub column_width: f64,
     pub column_radius: f64,
+    pub column_entry: ColumnEntry,
+    pub show_column_values: bool,
+    pub show_column_highlight: bool,
     pub unit: String,
     pub precision: u8,
     /// Optional complete formatter for values and Y-axis ticks, including units.
@@ -141,6 +170,13 @@ pub struct ChartOptions {
 impl Default for ChartOptions {
     fn default() -> Self {
         Self {
+            show_annotation_labels: false,
+            numeric_key_spacing: false,
+            bands: Vec::new(),
+            projected_after: None,
+            projection_label: None,
+            explicit_axis_labels: false,
+            annotation_snap_px: 0,
             x_axis: ChartAxis {
                 title: None,
                 ticks: 7,
@@ -168,6 +204,9 @@ impl Default for ChartOptions {
             line_width: 2.0,
             column_width: 0.68,
             column_radius: 3.0,
+            column_entry: ColumnEntry::Grow,
+            show_column_values: true,
+            show_column_highlight: true,
             unit: String::new(),
             precision: 2,
             format_value: None,
@@ -200,8 +239,11 @@ struct Mark {
     #[serde(skip)]
     axis_label: String,
     value: String,
+    is_zero: bool,
     detail: Option<String>,
     annotation: Option<String>,
+    marker_label: Option<String>,
+    emphasis_marker: bool,
     x: f64,
     y: Option<f64>,
     marker: Option<f64>,
@@ -210,6 +252,7 @@ struct Mark {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct Frame {
+    projection_x: Option<f64>,
     marks: Vec<Mark>,
     baseline: f64,
     zero_visible: bool,
@@ -309,6 +352,23 @@ fn frame(data: &[ChartPoint], options: &ChartOptions, kind: Kind, bounds: (f64, 
         })
         .collect();
     let slot = WIDTH / data.len().max(1) as f64;
+    let positions = (kind == Kind::Line && options.numeric_key_spacing)
+        .then(|| {
+            let values = data
+                .iter()
+                .map(|p| p.key.parse::<f64>().ok().filter(|n| n.is_finite()))
+                .collect::<Option<Vec<_>>>()?;
+            let start = *values.first()?;
+            let span = values.last()? - start;
+            (span > 0.0 && span.is_finite() && values.windows(2).all(|pair| pair[0] < pair[1]))
+                .then(|| {
+                    values
+                        .iter()
+                        .map(|value| 4.0 + (WIDTH - 8.0) * ((value - start) / span))
+                        .collect::<Vec<_>>()
+                })
+        })
+        .flatten();
     let marks: Vec<_> = data
         .iter()
         .enumerate()
@@ -327,22 +387,42 @@ fn frame(data: &[ChartPoint], options: &ChartOptions, kind: Kind, bounds: (f64, 
             Mark {
                 key: point.key.clone(),
                 label: point.label.clone(),
-                axis_label: point
-                    .axis_label
-                    .clone()
-                    .unwrap_or_else(|| point.label.clone()),
+                axis_label: point.axis_label.clone().unwrap_or_else(|| {
+                    if options.explicit_axis_labels {
+                        String::new()
+                    } else {
+                        point.label.clone()
+                    }
+                }),
                 value: value.map_or_else(|| "No data".into(), |value| format_value(value, options)),
+                is_zero: value == Some(0.0),
                 detail: point.detail.clone(),
                 annotation: annotation
                     .map(|item| format!("{} · {}", item.label, format_value(item.value, options))),
-                x: slot * (index as f64 + 0.5),
+                x: positions
+                    .as_ref()
+                    .map_or(slot * (index as f64 + 0.5), |positions| positions[index]),
                 y: value.map(y),
+                emphasis_marker: point.emphasis_marker,
+                marker_label: annotation
+                    .filter(|_| options.show_annotation_labels)
+                    .map(|item| item.label.clone()),
                 marker: annotation.map(|item| y(item.value)),
                 dot: kind == Kind::Line && (options.show_points || isolated),
             }
         })
         .collect();
     Frame {
+        projection_x: options
+            .projected_after
+            .as_ref()
+            .and_then(|key| marks.iter().find(|m| &m.key == key))
+            .map(|mark| mark.x)
+            .or_else(|| {
+                let boundary = options.projected_after.as_ref()?.parse::<f64>().ok()?;
+                (options.numeric_key_spacing && marks.first()?.key.parse::<f64>().ok()? > boundary)
+                    .then_some(0.0)
+            }),
         marks,
         baseline: y(0.0),
         zero_visible: options.show_zero_line && min <= 0.0 && max >= 0.0,
@@ -378,6 +458,15 @@ fn paths(frame: &Frame, curve: LineCurve) -> (String, String) {
         write!(fill, "{path}V{}H{}Z", frame.baseline, first.x).unwrap();
     }
     (stroke, fill)
+}
+
+fn line_strokes(path: String, width: f64, boundary: Option<f64>) -> impl IntoView {
+    view! {
+        <path class="ak-chart-line" d=path.clone() stroke-width=width
+            style:clip-path=boundary.map(|x| format!("inset(-1% {}% -1% -1%)", 100.0-x/10.0)) />
+        {boundary.map(|x| view! { <path class="ak-chart-line ak-chart-projection" stroke-dasharray="2 5" stroke-linecap="round" d=path stroke-width=width
+            style:clip-path=format!("inset(-1% -1% -1% {}%)",x/10.0) /> })}
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -560,7 +649,8 @@ fn range_picker(
                 input.set_value(&if is_start { next.0 } else { next.1 }.to_string());
             }
         }
-        selection.set(Some(next));
+        let full_range = (0, count.get_untracked().saturating_sub(1));
+        selection.set((next != full_range).then_some(next));
     };
     view! {
         <fieldset class="ak-chart-range" data-ak-chart-range="" disabled=move || !ready.get() || count.get() < 2
@@ -601,6 +691,7 @@ pub fn LineChart(
     #[prop(optional, into)] class: String,
     #[prop(optional, into)] series: Signal<Vec<LineSeries>>,
     #[prop(optional, into)] series_label: Option<String>,
+    #[prop(optional)] data_summary: Option<ChildrenFn>,
     #[prop(optional)] series_symbol: LegendSymbol,
     #[prop(optional, into)] legend: Option<Signal<LegendPlacement>>,
     #[prop(optional)] range: Option<ChartRangeOptions>,
@@ -616,6 +707,7 @@ pub fn LineChart(
         series_label,
         series_symbol,
         legend,
+        data_summary,
         range,
     )
 }
@@ -643,6 +735,7 @@ pub fn ColumnChart(
         None,
         legend_symbol,
         legend,
+        None,
         range,
     )
 }
@@ -661,6 +754,10 @@ struct ClientFrame<'a> {
     update_ms: u32,
     interactive: bool,
     hover_dot: bool,
+    annotation_snap_px: u8,
+    column_entry: ColumnEntry,
+    column_values: bool,
+    column_highlight: bool,
 }
 
 fn chart(
@@ -674,6 +771,7 @@ fn chart(
     series_label: Option<String>,
     series_symbol: LegendSymbol,
     legend: Option<Signal<LegendPlacement>>,
+    data_summary: Option<ChildrenFn>,
     range: Option<ChartRangeOptions>,
 ) -> AnyView {
     let explicit_legend = legend.is_some();
@@ -720,7 +818,20 @@ fn chart(
                 })
                 .collect::<Vec<_>>()
         });
-        options.with(|options| chart_layout(&primary, &extra, options, kind))
+        options.with(|options| {
+            let mut visible = chart_layout(&primary, &extra, options, kind);
+            if let Some(key) = &options.projected_after
+                && full.primary.marks[..start]
+                    .iter()
+                    .any(|mark| &mark.key == key)
+            {
+                visible.primary.projection_x = Some(0.0);
+                for line in &mut visible.extra {
+                    line.frame.projection_x = Some(0.0);
+                }
+            }
+            visible
+        })
     });
     let prepared = Memo::new(move |_| layout.read().primary.clone());
     let spec = move || {
@@ -738,6 +849,10 @@ fn chart(
                     update_ms: options.update_ms,
                     interactive: options.interactive,
                     hover_dot: options.show_hover_dot,
+                    annotation_snap_px: options.annotation_snap_px,
+                    column_entry: options.column_entry,
+                    column_values: options.show_column_values,
+                    column_highlight: options.show_column_highlight,
                 })
                 .expect("chart frame is serializable")
             })
@@ -766,7 +881,7 @@ fn chart(
                 })}
                 {(kind == Kind::Line).then(|| view! {
                     {options.show_fill.then(|| view! { <path class="ak-chart-fill" d=area /> })}
-                    <path class="ak-chart-line" d=line stroke-width=line_width />
+                    {line_strokes(line, line_width, frame.projection_x)}
                 })}
                 {markers}
             </g>
@@ -782,7 +897,7 @@ fn chart(
                     style:--ak-chart-fill-opacity=line.fill_opacity.map(|value| value.to_string())
                     style:--ak-chart-fill-gradient=line.fill_gradient.clone()>
                     {line.fill.then(|| view! { <path class="ak-chart-fill" d=area /> })}
-                    <path class="ak-chart-line" d=stroke stroke-width=line.line_width />
+                    {line_strokes(stroke, line.line_width, line.frame.projection_x)}
                     {line.frame.marks.iter().filter_map(|mark| mark.y.filter(|_| mark.dot).map(|y| view! {
                         <circle class="ak-chart-dot" cx=mark.x cy=y r="4" />
                     })).collect_view()}
@@ -800,11 +915,33 @@ fn chart(
                 .chain(layout.extra.iter().flat_map(|line| &line.frame.marks))
                 .filter_map(|mark| {
                     mark.marker.map(|y| view! {
-            <span class="ak-chart-annotation" style:left=format!("{}%", mark.x / WIDTH * 100.0)
+            <span class="ak-chart-annotation" data-emphasis=mark.emphasis_marker.then_some("") data-label=mark.marker_label.clone() data-end=(mark.x > WIDTH * 0.9).then_some("") style:left=format!("{}%", mark.x / WIDTH * 100.0)
                 style:top=format!("{}%", y / HEIGHT * 100.0)></span>
         })
                 })
                 .collect_view()
+        })
+    };
+    let column_values = move || {
+        (kind == Kind::Column && options.read().show_column_values).then(|| {
+            prepared.with(|frame| {
+                frame
+                    .marks
+                    .iter()
+                    .filter(|mark| !mark.is_zero)
+                    .filter_map(|mark| {
+                        mark.y.map(|y| view! {
+                    <span class="ak-chart-column-value" data-negative=(y > frame.baseline).then_some("")
+                        style:left=format!("{}%", (mark.x - frame.width / 2.0) / WIDTH * 100.0)
+                        style:--ak-column-label-width=format!("{}%", frame.width / WIDTH * 100.0)
+                        style:top=format!("{}%", y.min(frame.baseline) / HEIGHT * 100.0)
+                        style:--ak-column-label-height=format!("{}%", (y - frame.baseline).abs() / HEIGHT * 100.0)
+                        style:--ak-column-characters=mark.value.chars().count().to_string()
+                    ><span>{mark.value.clone()}</span></span>
+                })
+                    })
+                    .collect_view()
+            })
         })
     };
     let y_axis = move || {
@@ -817,12 +954,21 @@ fn chart(
     let x_axis = move || {
         let count = usize::from(options.read().x_axis.ticks.min(12));
         prepared.with(|frame| {
+            let tick = |mark: &Mark| view! { <span style:left=format!("{}%",mark.x / WIDTH * 100.0)>{mark.axis_label.clone()}</span> };
+            if options.read().explicit_axis_labels {
+                return frame.marks.iter().filter(|mark| !mark.axis_label.is_empty()).map(tick).collect_view();
+            }
             let count = count.min(frame.marks.len());
-            (0..count).map(|index| {
-                let mark = &frame.marks[index * (frame.marks.len() - 1) / count.saturating_sub(1).max(1)];
-                view! {
-                    <span style:left=format!("{}%", mark.x / WIDTH * 100.0)>{mark.axis_label.clone()}</span>
-                }
+            let mut seen = HashSet::new();
+            (0..count).filter_map(|index| {
+                let ratio = index as f64 / count.saturating_sub(1).max(1) as f64;
+                let mark = if options.read().numeric_key_spacing {
+                    frame.marks.iter().min_by(|a,b| (a.x-ratio*WIDTH).abs().total_cmp(&(b.x-ratio*WIDTH).abs()))?
+                } else {
+                    &frame.marks[index * (frame.marks.len() - 1) / count.saturating_sub(1).max(1)]
+                };
+                if !seen.insert(&mark.key) { return None; }
+                Some(tick(mark))
             }).collect_view()
         })
     };
@@ -890,6 +1036,25 @@ fn chart(
                 <div class="ak-chart-y-axis" aria-hidden="true">{y_axis}</div>
                 <div class="ak-chart-content">
                     <div class="ak-chart-plot" data-ak-plot="" role="group" aria-label=label_for_plot>
+                        {(kind == Kind::Column).then(|| view! {
+                            <div class="ak-chart-column-highlight" data-ak-column-highlight="" aria-hidden="true" hidden></div>
+                        })}
+                        <div class="ak-chart-bands" aria-hidden="true">
+                            {move || prepared.with(|frame| {
+                                let domain = frame.marks.first().zip(frame.marks.last()).and_then(|(a,b)| {
+                                    Some((a.key.parse::<f64>().ok()?, b.key.parse::<f64>().ok()?))
+                                });
+                                options.with(|options| options.bands.iter().enumerate().filter_map(|(i, band)| {
+                                    let (first,last) = domain?;
+                                    let start = band.start.max(first);
+                                    let end = band.end.min(last);
+                                    if end <= start || last <= first {return None;}
+                                    Some(view! { <span data-ak-band-start=start data-ak-band-end=end style:left=format!("{}%", 0.4 + 99.2*(start-first)/(last-first))
+                                        style:width=format!("{}%", 99.2*(end-start)/(last-first))
+                                        style:--ak-band-color=band.color.clone()><b style:top=format!("{}rem", 1.2 + (i%3) as f64)>{band.label.clone()}</b></span> })
+                                }).collect_view())
+                            })}
+                        </div>
                         <svg viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
                             <g class="ak-chart-grid">
                                 {move || options.read().show_grid.then(|| prepared.with(|frame| frame.ticks.iter().map(|(y, _)| view! {
@@ -899,7 +1064,10 @@ fn chart(
                             <g data-ak-static="">{fallback}{extra_paths}</g>
                             <g data-ak-series="" data-ak-owned=""></g>
                         </svg>
-                        <div data-ak-static-annotations="" aria-hidden="true">{annotations}</div>
+                        {move || prepared.read().projection_x.filter(|x| *x > 0.0).zip(options.read().projection_label.clone()).map(|(x, label)| view! {
+                            <span class="ak-chart-boundary" style:left=format!("{}%", x / 10.0)><span>{label}</span></span>
+                        })}
+                        <div data-ak-static-annotations="" aria-hidden="true">{column_values}{annotations}</div>
                         <div data-ak-annotations="" data-ak-owned="" aria-hidden="true"></div>
                         <span class="ak-chart-empty">
                             {move || layout.with(|layout| (!layout.primary.marks.iter().chain(layout.extra.iter().flat_map(|line| &line.frame.marks)).any(|mark| mark.y.is_some() || mark.marker.is_some()))
@@ -912,7 +1080,7 @@ fn chart(
                         <div class="ak-tooltip ak-chart-tooltip" data-ak-tooltip="" data-ak-owned="" aria-hidden="true" hidden></div>
                         <span class="ak-visually-hidden" data-ak-chart-status="" data-ak-owned="" role="status"></span>
                     </div>
-                    <div class="ak-chart-x-axis" aria-hidden="true">{x_axis}</div>
+                    <div class="ak-chart-x-axis" data-explicit=move || options.read().explicit_axis_labels.then_some("") aria-hidden="true">{x_axis}</div>
                     {move || options.read().x_axis.title.clone().map(|title| view! { <span class="ak-chart-x-title">{title}</span> })}
                 </div>
             </div>
@@ -922,6 +1090,7 @@ fn chart(
             {move || show_table.get().then(|| view! {
                 <details class="ak-chart-data">
                     <summary>"View chart data"</summary>
+                    {data_summary.as_ref().map(|summary| summary())}
                     <Table label=label_for_table.clone()
                         options=TableOptions { header: TableHeader::Plain, density: TableDensity::Compact, framed: false, ..Default::default() }
                         head=table_head>
@@ -936,6 +1105,25 @@ fn chart(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forecast_dates_keep_calendar_spacing_and_the_projection_boundary() {
+        let points = ["100", "101", "110"].map(|day| ChartPoint::new(day, day, 1.0));
+        let options = ChartOptions {
+            numeric_key_spacing: true,
+            projected_after: Some("101".into()),
+            ..Default::default()
+        };
+        let prepared = frame(&points, &options, Kind::Line, (0.0, 2.0));
+        let x = |i: usize| prepared.marks[i].x;
+        assert!(((x(1) - x(0)) / (x(2) - x(0)) - 0.1).abs() < 1e-8);
+        assert_eq!(prepared.projection_x, Some(x(1)));
+        assert!(
+            frame(&[], &options, Kind::Line, (0.0, 1.0))
+                .projection_x
+                .is_none()
+        );
+    }
 
     #[test]
     fn gaps_and_annotations_survive_layout() {

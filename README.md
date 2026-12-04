@@ -16,7 +16,7 @@ Aikyatchi is a Leptos 0.8 UI library for dashboards, learning trackers, and medi
 
 ```toml
 [dependencies]
-aikyatchi = { git = "https://github.com/kouzan-org/aikyatchi" }
+aikyatchi = { git = "https://github.com/tensake/aikyatchi" }
 ```
 
 Keep your app's existing Leptos feature selection. Aikyatchi also exposes matching `ssr`, `csr`, and `hydrate` features for forwarding from your app. Serve [aikyatchi.css](assets/aikyatchi.css) and [aikyatchi.js](assets/aikyatchi.js), and place your components inside `<ThemeScope>`. The Rust constants `STYLESHEET` and `BROWSER_MODULE` embed the same assets for servers that prefer to serve them directly.

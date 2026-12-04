@@ -277,6 +277,9 @@ fn chart_series_and_new_controls_render_without_browser_enhancement() {
                     series_label="Reading" series=vec![LineSeries::new(
                         "listening", "Listening", vec![ChartPoint::new("t", "Tuesday", 12.0)], "var(--ak-secondary)"
                     )] legend=LegendPlacement::Left />
+                <ColumnChart label="Daily change"
+                    points=vec![ChartPoint::new("m", "Monday", -3.0), ChartPoint::new("t", "Tuesday", None)]
+                    options=ChartOptions { column_entry: ColumnEntry::Staggered, ..Default::default() } />
                 <PieChart label="Share" slices=vec![PieSlice::new("m", "Monday", 4.0)]
                     options=PieOptions { hole: 0.65, ..Default::default() } />
                 <SearchInput id="search-test" label="Find a title" action="/search" value="sun".to_owned() />
@@ -294,6 +297,10 @@ fn chart_series_and_new_controls_render_without_browser_enhancement() {
         "scope=\"row\">Tuesday</th>",
         "scope=\"row\">Monday</th>",
         ">No data</td>",
+        "data-ak-column-highlight",
+        "--ak-column-label-width:",
+        "--ak-column-label-height:",
+        ">-3</span>",
         "fill-rule=\"evenodd\"",
         "100.0%",
         "action=\"/search\"",
@@ -307,6 +314,36 @@ fn chart_series_and_new_controls_render_without_browser_enhancement() {
         assert!(html.contains(expected), "missing markup {expected:?}");
     }
     assert!(!html.contains("href=\"/second\""));
+}
+
+#[test]
+fn categorical_forecasts_stay_dashed_after_the_boundary_leaves_the_range() {
+    let owner = Owner::new();
+    let html = owner.with(|| {
+        let points = vec![
+            ChartPoint::new("today", "Today", 2.0),
+            ChartPoint::new("tomorrow", "Tomorrow", 3.0),
+            ChartPoint::new("later", "Later", 4.0),
+        ];
+        view! {
+            <LineChart label="Forecast" points=points.clone()
+                series=vec![LineSeries::new("second", "Second", points, "var(--ak-secondary)")]
+                options=ChartOptions {
+                    projected_after: Some("today".into()),
+                    projection_label: Some("Today".into()),
+                    ..Default::default()
+                }
+                range=ChartRangeOptions { initial: Some((1, 2)), ..Default::default() } />
+        }
+        .to_html()
+    });
+    assert_eq!(
+        html.matches("class=\"ak-chart-line ak-chart-projection\"")
+            .count(),
+        2
+    );
+    assert_eq!(html.matches("clip-path:inset(-1% -1% -1% 0%)").count(), 2);
+    assert!(!html.contains("class=\"ak-chart-boundary\""));
 }
 
 #[test]
