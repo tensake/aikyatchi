@@ -418,7 +418,7 @@ function enhanceChart(root) {
 
   function hide() {
     guide.hidden = tooltip.hidden = true;
-    highlight?.removeAttribute("data-active");
+    if (highlight) highlight.hidden = true;
     inspectedColumn?.removeAttribute("data-inspected");
     inspectedColumn = null;
     hoverX = null;
@@ -503,8 +503,7 @@ function enhanceChart(root) {
       }
       highlight.style.width = `${100 / target.marks.length}%`;
       highlight.style.transform = `translateX(${index * 100}%)`;
-      highlight.hidden = false;
-      highlight.toggleAttribute("data-active", target.column_highlight);
+      highlight.hidden = !target.column_highlight;
     }
     hoverX = snapped || fraction === null ? mark.x : fraction * 1000;
     placeHoverDots();
@@ -594,13 +593,18 @@ function enhanceChart(root) {
       const destination = { ...next, ...frame, fill, line_width };
       return [item, chartTransition(item.displayed ?? initialChartFrame(destination), destination, true)];
     });
-    const animate = duration && motion.matches;
+    const animate = duration > 0 && motion.matches;
+    const waitForEntry = awaitingEntry && motion.matches && next.column_entry !== "none" && next.entry_ms > 0;
+    const enteringColumns = waitForEntry || (animate && (entering || annotations.hasAttribute("data-column-entering")));
+    annotations.toggleAttribute("data-column-entering", enteringColumns);
     root.toggleAttribute("data-ak-enhanced", true);
-    if (awaitingEntry && motion.matches && next.column_entry !== "none" && next.entry_ms) {
+    if (waitForEntry) {
       draw(initialChartFrame(next), transitions, 0);
     } else {
       draw(animate ? from : next, transitions, animate ? 0 : 1);
-      cancel = tween(duration, (t, progress) => draw(interpolate(t, progress), transitions, t), () => {});
+      cancel = tween(duration, (t, progress) => draw(interpolate(t, progress), transitions, t), () => {
+        annotations.removeAttribute("data-column-entering");
+      });
     }
     inspect();
   }

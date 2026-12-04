@@ -818,7 +818,20 @@ fn chart(
                 })
                 .collect::<Vec<_>>()
         });
-        options.with(|options| chart_layout(&primary, &extra, options, kind))
+        options.with(|options| {
+            let mut visible = chart_layout(&primary, &extra, options, kind);
+            if let Some(key) = &options.projected_after
+                && full.primary.marks[..start]
+                    .iter()
+                    .any(|mark| &mark.key == key)
+            {
+                visible.primary.projection_x = Some(0.0);
+                for line in &mut visible.extra {
+                    line.frame.projection_x = Some(0.0);
+                }
+            }
+            visible
+        })
     });
     let prepared = Memo::new(move |_| layout.read().primary.clone());
     let spec = move || {

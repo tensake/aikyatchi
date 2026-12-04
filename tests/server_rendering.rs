@@ -317,6 +317,36 @@ fn chart_series_and_new_controls_render_without_browser_enhancement() {
 }
 
 #[test]
+fn categorical_forecasts_stay_dashed_after_the_boundary_leaves_the_range() {
+    let owner = Owner::new();
+    let html = owner.with(|| {
+        let points = vec![
+            ChartPoint::new("today", "Today", 2.0),
+            ChartPoint::new("tomorrow", "Tomorrow", 3.0),
+            ChartPoint::new("later", "Later", 4.0),
+        ];
+        view! {
+            <LineChart label="Forecast" points=points.clone()
+                series=vec![LineSeries::new("second", "Second", points, "var(--ak-secondary)")]
+                options=ChartOptions {
+                    projected_after: Some("today".into()),
+                    projection_label: Some("Today".into()),
+                    ..Default::default()
+                }
+                range=ChartRangeOptions { initial: Some((1, 2)), ..Default::default() } />
+        }
+        .to_html()
+    });
+    assert_eq!(
+        html.matches("class=\"ak-chart-line ak-chart-projection\"")
+            .count(),
+        2
+    );
+    assert_eq!(html.matches("clip-path:inset(-1% -1% -1% 0%)").count(), 2);
+    assert!(!html.contains("class=\"ak-chart-boundary\""));
+}
+
+#[test]
 fn hierarchical_navigation_and_new_charts_have_server_fallbacks() {
     let owner = Owner::new();
     let html = owner.with(|| {

@@ -420,13 +420,11 @@
   border-radius: var(--ak-chart-highlight-radius, .4rem);
   background: var(--ak-chart-highlight, color-mix(in srgb, var(--ak-chart-color) 24%, transparent));
   pointer-events: none;
-  opacity: 0;
 }
-.ak-ui .ak-chart-column-highlight[data-active] { opacity: 1; }
 .ak-ui .ak-chart-plot > svg { position: relative; }
 @media (prefers-reduced-motion: no-preference) {
   .ak-ui .ak-chart-column-highlight {
-    transition: transform var(--ak-chart-highlight-duration, 300ms) cubic-bezier(.28, .12, .24, 1), opacity 180ms ease;
+    transition: transform var(--ak-chart-highlight-duration, 300ms) cubic-bezier(.28, .12, .24, 1);
   }
 }
 .ak-ui [data-ak-chart="column"] [data-ak-annotations] { overflow: clip; }
@@ -457,7 +455,7 @@
   .ak-ui .ak-chart-column-value > span { display: block; }
 }
 @container (width >= 1.25rem) and (height < 1rem) {
-  .ak-ui .ak-chart-column-value > span {
+  .ak-ui .ak-chart-column-value:not([data-column-entering] *) > span {
     display: block;
     position: absolute;
     bottom: 100%;
@@ -3735,7 +3733,14 @@ body.ak-player-pip-window {
 
 .ak-ui .ak-chart-bands { position: absolute; inset: 0; pointer-events: none; }
 .ak-ui .ak-chart-bands > span { position: absolute; inset-block: 0; background: color-mix(in srgb, var(--ak-band-color) 15%, transparent); border-inline-start: 1px solid color-mix(in srgb, var(--ak-band-color) 60%, transparent); }
-.ak-ui .ak-chart-bands b { position: absolute; inset-inline-start: 1px; color: var(--ak-band-color); font-size: .7rem; }
+.ak-ui .ak-chart-bands b {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 1px;
+  color: var(--ak-band-color);
+  font-size: .7rem;
+  pointer-events: auto;
+}
 
 .ak-ui .ak-chart-x-axis span[data-crowded] { color: transparent; }
 .ak-ui .ak-chart-x-axis[data-explicit] span::before { content: ""; display: block; margin: 0 auto .1rem; height: .2rem; width: 1px; background: var(--ak-border); }
