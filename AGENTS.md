@@ -11,6 +11,8 @@ Follow the [style guide](docs/style-guide.md) in the demo and consuming apps. Us
 | Task | Use |
 | --- | --- |
 | Show a trend, daily deltas, or checkpoints | `LineChart`, `LineSeries`, `ColumnChart`, `ChartPoint`, `ChartAnnotation` and `ChartLegend` |
+| Compare readings across several axes or a grid | `RadarChart` or `HeatmapChart` |
+| Show a heading hierarchy and reading position | `DocumentationOutline` with heading IDs |
 | Show shares of a total | `PieChart`, `PieSlice`, `PieOptions` |
 | Search with recent queries | `SearchInput` |
 | Browse a horizontal card shelf | `Carousel` |
@@ -22,7 +24,7 @@ Follow the [style guide](docs/style-guide.md) in the demo and consuming apps. Us
 | Show recent events or sync history | `LogView` with `LogEntry` rows |
 | Show a metric or a changing number | `Counter` with `CounterOptions` |
 | Build a theme-aware media player | `MediaPlayer`, `PlayerTimeline`, `PlayerControlBar`, `PlayerVolumeControl`, `PlayerSettingsPopover`, `PlayerFeedback`, `PlayerActionPill`, `PlayerBarCustomizer` |
-| Build primary navigation or report navigation | `NavList` or `UnderlineNav` with real links |
+| Build primary navigation or report navigation | `NavList`, `NavTree`, or `UnderlineNav` with real links |
 | Trigger an action or go to another page | `Button` or `Link` |
 | Structure a report or form | `Section`, `Divider`, `Field`, `Checkbox`, `.ak-stack`, `.ak-cluster`, `.ak-grid` |
 | Show a result, inline status, or empty list | `Badge`, `Notice`, `EmptyState` |

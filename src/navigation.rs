@@ -190,3 +190,114 @@ fn navigation_list(
         ))
         .child(view! { <ul role="list">{items}</ul> })
 }
+
+/// Visibility policy for the children of a navigation item.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NavBranchVisibility {
+    #[default]
+    Active,
+    Always,
+}
+
+/// A navigation link and its optional child links. Keys must be unique across the tree.
+#[derive(Clone)]
+pub struct NavTreeItem {
+    pub item: NavItem,
+    pub children: Vec<NavTreeItem>,
+    pub visibility: NavBranchVisibility,
+}
+
+impl From<NavItem> for NavTreeItem {
+    fn from(item: NavItem) -> Self {
+        Self {
+            item,
+            children: Vec::new(),
+            visibility: NavBranchVisibility::Active,
+        }
+    }
+}
+
+impl NavTreeItem {
+    pub fn with_children(mut self, children: Vec<Self>) -> Self {
+        self.children = children;
+        self
+    }
+
+    pub fn with_visibility(mut self, visibility: NavBranchVisibility) -> Self {
+        self.visibility = visibility;
+        self
+    }
+}
+
+/// Hierarchical vertical navigation. The host supplies the current route and real links.
+#[component]
+pub fn NavTree(
+    items: Vec<NavTreeItem>,
+    #[prop(into)] current: Signal<String>,
+    #[prop(into)] label: String,
+    #[prop(optional)] motion: NavMotion,
+    #[prop(optional, into)] class: String,
+) -> impl IntoView {
+    navigation_list(
+        tree_items(items, current, false, false),
+        label,
+        motion,
+        format!("ak-nav-tree {class}"),
+        "pill",
+        true.into(),
+        false,
+    )
+}
+
+fn collect_keys(branch: &NavTreeItem, keys: &mut Vec<String>) {
+    keys.push(branch.item.key.clone());
+    for child in &branch.children {
+        collect_keys(child, keys);
+    }
+}
+
+pub(crate) fn tree_items(
+    items: Vec<NavTreeItem>,
+    current: Signal<String>,
+    outline: bool,
+    expand_all: bool,
+) -> AnyView {
+    items.into_iter().map(|branch| {
+        let mut keys = Vec::new();
+        collect_keys(&branch, &mut keys);
+        let keys = StoredValue::new(keys);
+        let key = StoredValue::new(branch.item.key);
+        let always = expand_all || branch.visibility == NavBranchVisibility::Always;
+        let active = move || current.with(|current| keys.with_value(|keys| keys.iter().any(|key| key == current)));
+        let open = move || always || active();
+        let has_children = !branch.children.is_empty();
+        let toggle_label = format!("Subheadings for {}", branch.item.label);
+        let children = has_children.then(|| {
+            view! {
+                <div class="ak-nav-branch" data-ak-branch="" data-always=always.then_some("")
+                    data-open=move || (outline || open()).then_some("") inert=move || !outline && !open()>
+                    <div class="ak-nav-branch-inner">
+                        <ul role="list">{tree_items(branch.children, current, outline, expand_all)}</ul>
+                    </div>
+                </div>
+            }
+        });
+        view! {
+            <li data-ak-tree-node="" data-active-branch=move || active().then_some("")>
+                <a href=branch.item.href draggable="false" data-ak-nav-item=""
+                    aria-current=move || current.with(|current| key.with_value(|key| key == current))
+                        .then_some(if outline { "location" } else { "page" })>
+                    {branch.item.icon.map(|icon| view! { <span class="ak-nav-icon" aria-hidden="true">{icon()}</span> })}
+                    <span>{branch.item.label}</span>
+                </a>
+                {(outline && has_children && !always).then(|| view! {
+                    <button type="button" class="ak-outline-toggle" data-ak-outline-toggle=""
+                        aria-label=toggle_label aria-expanded="true" hidden>
+                        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4 2.5 3.5 3.5L4 9.5" /></svg>
+                    </button>
+                })}
+                {children}
+            </li>
+        }
+    }).collect_view().into_any()
+}

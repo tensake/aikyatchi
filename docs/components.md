@@ -100,6 +100,55 @@ Pass a `slices` vector or signal of `PieSlice`. Use positive finite values and s
 | `unit`, `precision`, `format_value` | Empty, 1, none | Formats values in the table and tooltip. A formatter overrides the unit and precision. |
 | `empty_message` | `No data` | Appears when no slice can be drawn. |
 
+### Range overview
+
+Pass `range=ChartRangeOptions { ..Default::default() }` to opt in on `LineChart` or `ColumnChart`. The overview shows the complete primary series and keeps the existing plot mounted while the selection changes. Drag either handle to resize the visible range. After narrowing the range, drag its interior to move it or press outside it to recenter it. The two labeled sliders also work with Tab, arrow keys, Home, and End.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `label`, `start_label`, `end_label` | Visible range, Range start, Range end | Fieldset and accessible handle names. |
+| `initial` | Entire range | Optional inclusive pair of zero-based category indices. |
+| `minimum_points` | 2 | Minimum number of visible categories. Clamped to the available count. |
+
+Ranges follow the chart's shared category order and include every series. The table and axes follow the selected window. The brush needs Leptos hydration or CSR to change the plotted range. Server-rendered pages still display the initial chart and data, and the disabled brush shows its initial selection.
+
+### Radar charts
+
+```rust
+let axes = [
+    RadarAxis::new("reading", "Reading", 100.0),
+    RadarAxis::new("listening", "Listening", 100.0),
+    RadarAxis::new("recall", "Recall", 100.0),
+].to_vec();
+let series = vec![RadarSeries::new(
+    "This month",
+    [("reading", 82.0), ("listening", 94.0), ("recall", 69.0)],
+    "var(--ak-accent)",
+)];
+
+view! { <RadarChart label="Practice balance" axes=axes series=series /> }
+```
+
+Supply at least three unique axes in angular order. Each axis has an independent finite `minimum` and `maximum`. The plot clips out-of-domain readings to the axis while the tooltip and table show their actual values. Missing or nonfinite readings leave gaps. Configure a series using `color`, `symbol`, and optional `fill_opacity`.
+
+`RadarOptions` controls size, start angle, ring count, spokes, labels, plotted points, fill opacity, legend placement, inspection, data disclosure, and number formatting. The default series expands from the center in 580 ms. Set `entry_ms: 0` for immediate display.
+
+### Heatmap charts
+
+```rust
+view! {
+    <HeatmapChart label="Study minutes"
+        columns=vec![HeatmapCategory::new("week-1", "Week 1"), HeatmapCategory::new("week-2", "Week 2")]
+        rows=vec![HeatmapCategory::new("mon", "Monday"), HeatmapCategory::new("tue", "Tuesday")]
+        cells=vec![HeatmapCell::new("week-1", "mon", 0.0), HeatmapCell::new("week-2", "mon", 32.0)]
+        options=HeatmapOptions { unit: " min".into(), ..Default::default() } />
+}
+```
+
+Column and row vectors set display order. Cells use those keys, so the same component can show weeks by weekday or any pair of categories. Supply zero for a measured zero and omit a pair for missing data. The first finite reading wins if a pair appears more than once. Use `HeatmapCell.detail` for additional inspection text. Tab to the grid and use arrow keys to move between cells. Wide grids scroll horizontally.
+
+`HeatmapOptions` supports explicit bounds, custom intensity colors in low-to-high order, a missing color, cell size, gap, corner radius, row and column labels, optional text values, number formatting, legend placement, and an accessible data table. The entry progresses from the first column to the last in 620 ms. Set `entry_ms: 0` for immediate display. All chart entry and range animations respect reduced motion.
+
 ## Log views
 
 ```rust
@@ -152,6 +201,38 @@ view! {
 `NavActionList` uses the same vertical pill for button actions such as choosing a track. Pass a group `label` and render `NavActionItem` children with a `label`, a reactive `current` flag, an `on_press` callback, and an optional `icon` slot. The pill follows the current action while hovered and keyboard-focused rows receive their own highlight. Use stable keys when rendering a reorderable list.
 
 `NavMotion` defaults to hover following, 125 ms entry, and 180 ms movement. Set `follow_hover: false` for focus and selection tracking only. Native anchors handle modified clicks, deep links, and full-page navigation. Keep the landmark mounted across in-page route changes for a continuous transition. Full-page navigation starts a new indicator on the destination page.
+
+### Navigation trees
+
+Use `NavTree` for nested routes. Each item is a regular `NavItem` wrapped in a `NavTreeItem`. Pass the active route as `current` and keep keys unique across the tree.
+
+```rust
+let charts = NavTreeItem::from(NavItem::new("charts", "Charts", "/charts"))
+    .with_children(vec![
+        NavItem::new("line", "Line charts", "/charts/line").into(),
+        NavItem::new("radar", "Radar charts", "/charts/radar").into(),
+    ]);
+
+view! { <NavTree items=vec![charts] current="radar" label="Examples" /> }
+```
+
+By default a branch opens when its parent or a descendant is current. Use `.with_visibility(NavBranchVisibility::Always)` on any parent to keep that branch visible. Children default to their own active-path policy. `NavMotion` configures the moving highlight, hover following, and transition duration. The branch rail and indent have theme tokens. All open links keep their native keyboard and browser navigation.
+
+### Documentation outline
+
+`DocumentationOutline` displays the page name and nested heading links. Provide `DocHeading::new(level, id, label)` entries in document order, or generate the outline and stable IDs from the same Markdown source.
+
+```rust
+let source = "## Getting started\n\n### Installation\n\n## Configuration";
+
+view! {
+    <DocumentationOutline page="Setup" page_href="/setup"
+        headings=markdown_outline(source, "setup-") />
+    <Markdown source=source heading_prefix="setup-" />
+}
+```
+
+Use a distinct `heading_prefix` per Markdown block if a page renders several documents. The outline starts with all native heading links available from the server. Enhancement highlights the current fragment or reading position and opens its ancestors. A heading with children also has a toggle so readers can explore its links before jumping. Set `OutlineOptions::expand_all` to keep the complete hierarchy visible, `follow_scroll: false` to track anchor selection only, or adjust `scroll_offset` and `transition_ms` for your layout.
 
 ## Tables
 

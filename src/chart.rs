@@ -486,6 +486,111 @@ fn chart_layout(
     }
 }
 
+/// Optional overview and two-ended category range for a Cartesian chart.
+#[derive(Clone, Debug)]
+pub struct ChartRangeOptions {
+    pub label: String,
+    pub start_label: String,
+    pub end_label: String,
+    /// Inclusive zero-based category indices. Defaults to the entire domain.
+    pub initial: Option<(usize, usize)>,
+    pub minimum_points: usize,
+}
+
+impl Default for ChartRangeOptions {
+    fn default() -> Self {
+        Self {
+            label: "Visible range".into(),
+            start_label: "Range start".into(),
+            end_label: "Range end".into(),
+            initial: None,
+            minimum_points: 2,
+        }
+    }
+}
+
+fn range_indices(range: Option<(usize, usize)>, count: usize, minimum: usize) -> (usize, usize) {
+    let last = count.saturating_sub(1);
+    let span = minimum.saturating_sub(1).min(last);
+    let (start, end) = range.unwrap_or((0, last));
+    let start = start.min(last - span);
+    (start, end.clamp(start + span, last))
+}
+
+fn range_picker(
+    full: Memo<ChartLayout>,
+    selection: RwSignal<Option<(usize, usize)>>,
+    range: ChartRangeOptions,
+    options: Signal<ChartOptions>,
+) -> impl IntoView {
+    let minimum = range.minimum_points;
+    let count = Memo::new(move |_| full.read().primary.marks.len());
+    let selected = Memo::new(move |_| range_indices(selection.get(), count.get(), minimum));
+    let ready = RwSignal::new(false);
+    Effect::new(move |_| ready.set(true));
+    let labels = move || {
+        full.with(|full| {
+            let (start, end) = selected.get();
+            let label = |index| {
+                full.primary
+                    .marks
+                    .get(index)
+                    .map(|mark: &Mark| mark.label.clone())
+                    .unwrap_or_default()
+            };
+            (label(start), label(end))
+        })
+    };
+    let set_endpoint = move |event: leptos::ev::Event, is_start| {
+        let value = event_target_value(&event)
+            .parse::<usize>()
+            .unwrap_or_default();
+        let (start, end) = selected.get_untracked();
+        let span = minimum
+            .saturating_sub(1)
+            .min(count.get_untracked().saturating_sub(1));
+        let next = if is_start {
+            (value.min(end - span), end)
+        } else {
+            (start, value.max(start + span))
+        };
+        if let Some(input) = event.target() {
+            use leptos::wasm_bindgen::JsCast;
+            if let Ok(input) = input.dyn_into::<leptos::web_sys::HtmlInputElement>() {
+                input.set_value(&if is_start { next.0 } else { next.1 }.to_string());
+            }
+        }
+        selection.set(Some(next));
+    };
+    view! {
+        <fieldset class="ak-chart-range" data-ak-chart-range="" disabled=move || !ready.get() || count.get() < 2
+            data-range-start=move || selected.get().0 data-range-end=move || selected.get().1
+            data-range-max=move || count.get().saturating_sub(1)>
+            <legend>{range.label}</legend>
+            <span class="ak-chart-range-labels">{move || { let (a,b) = labels(); format!("{a} – {b}") }}</span>
+            <div class="ak-chart-range-track" data-ak-range-track=""
+                style:--ak-range-start=move || format!("{}%", 100.0 * selected.get().0 as f64 / count.get().saturating_sub(1).max(1) as f64)
+                style:--ak-range-end=move || format!("{}%", 100.0 * selected.get().1 as f64 / count.get().saturating_sub(1).max(1) as f64)>
+                <svg viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
+                    {move || full.with(|full| {
+                        let (line, area) = paths(&full.primary, options.read().curve);
+                        view! { <path class="ak-chart-range-area" d=area /><path class="ak-chart-line" d=line stroke-width="1.5" /> }
+                    })}
+                </svg>
+                <div class="ak-chart-range-window" aria-hidden="true"></div>
+                <input type="range" min="0" max=move || count.get().saturating_sub(1) data-ak-range-start=""
+                    aria-label=range.start_label aria-valuetext=move || labels().0
+                    value=move || selected.get().0 prop:value=move || selected.get().0
+                    on:input=move |event| set_endpoint(event, true) />
+                <input type="range" min="0" max=move || count.get().saturating_sub(1) data-ak-range-end=""
+                    aria-label=range.end_label aria-valuetext=move || labels().1
+                    value=move || selected.get().1 prop:value=move || selected.get().1
+                    on:input=move |event| set_endpoint(event, false) />
+            </div>
+        </fieldset>
+    }
+}
+
 /// A line chart with gaps, optional checkpoint annotations and keyboard point inspection.
 #[component]
 pub fn LineChart(
@@ -498,6 +603,7 @@ pub fn LineChart(
     #[prop(optional, into)] series_label: Option<String>,
     #[prop(optional)] series_symbol: LegendSymbol,
     #[prop(optional, into)] legend: Option<Signal<LegendPlacement>>,
+    #[prop(optional)] range: Option<ChartRangeOptions>,
 ) -> impl IntoView {
     chart(
         points,
@@ -510,6 +616,7 @@ pub fn LineChart(
         series_label,
         series_symbol,
         legend,
+        range,
     )
 }
 
@@ -523,6 +630,7 @@ pub fn ColumnChart(
     #[prop(optional, into)] class: String,
     #[prop(optional, into)] legend: Option<Signal<LegendPlacement>>,
     #[prop(optional)] legend_symbol: LegendSymbol,
+    #[prop(optional)] range: Option<ChartRangeOptions>,
 ) -> impl IntoView {
     chart(
         points,
@@ -535,6 +643,7 @@ pub fn ColumnChart(
         None,
         legend_symbol,
         legend,
+        range,
     )
 }
 
@@ -565,16 +674,53 @@ fn chart(
     series_label: Option<String>,
     series_symbol: LegendSymbol,
     legend: Option<Signal<LegendPlacement>>,
+    range: Option<ChartRangeOptions>,
 ) -> AnyView {
     let explicit_legend = legend.is_some();
     let legend = legend.unwrap_or_default();
     let primary_name = StoredValue::new(series_label.unwrap_or_else(|| label.clone()));
     let primary_symbol = StoredValue::new(series_symbol);
-    let layout = Memo::new(move |_| {
+    let full = Memo::new(move |_| {
         points.with(|points| {
             series
                 .with(|series| options.with(|options| chart_layout(points, series, options, kind)))
         })
+    });
+    let range_enabled = range.is_some();
+    let minimum = range.as_ref().map_or(1, |range| range.minimum_points);
+    let selection = RwSignal::new(range.as_ref().and_then(|range| range.initial));
+    let layout = Memo::new(move |_| {
+        let full = full.read();
+        let count = full.primary.marks.len();
+        if !range_enabled || count == 0 {
+            return full.clone();
+        }
+        let (start, end) = range_indices(selection.get(), count, minimum);
+        if start == 0 && end + 1 == count {
+            return full.clone();
+        }
+        let keys = full.primary.marks[start..=end]
+            .iter()
+            .map(|mark| mark.key.as_str())
+            .collect::<HashSet<_>>();
+        let filter = |points: &[ChartPoint]| {
+            points
+                .iter()
+                .filter(|point| keys.contains(point.key.as_str()))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let primary = points.with(|points| filter(points));
+        let extra = series.with(|series| {
+            series
+                .iter()
+                .map(|line| LineSeries {
+                    points: filter(&line.points),
+                    ..line.clone()
+                })
+                .collect::<Vec<_>>()
+        });
+        options.with(|options| chart_layout(&primary, &extra, options, kind))
     });
     let prepared = Memo::new(move |_| layout.read().primary.clone());
     let spec = move || {
@@ -772,6 +918,7 @@ fn chart(
             </div>
             {move || show_legend.get().then(|| view! { <ChartLegend items=legend_items /> })}
             </div>
+            {range.map(|range| range_picker(full, selection, range, options))}
             {move || show_table.get().then(|| view! {
                 <details class="ak-chart-data">
                     <summary>"View chart data"</summary>

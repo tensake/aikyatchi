@@ -9,6 +9,11 @@ const THEMES_STORAGE: &str = "aikyatchi-demo-theme";
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Charts,
+    Line,
+    Columns,
+    Pie,
+    Radar,
+    Heatmap,
     Markdown,
     Logs,
     Counters,
@@ -35,6 +40,11 @@ impl Page {
     fn key(self) -> &'static str {
         match self {
             Self::Charts => "charts",
+            Self::Line => "charts/line",
+            Self::Columns => "charts/columns",
+            Self::Pie => "charts/pie",
+            Self::Radar => "charts/radar",
+            Self::Heatmap => "charts/heatmap",
             Self::Markdown => "markdown",
             Self::Logs => "logs",
             Self::Counters => "counters",
@@ -49,6 +59,11 @@ impl Page {
     fn title(self) -> &'static str {
         match self {
             Self::Charts => "Charts",
+            Self::Line => "Line and area",
+            Self::Columns => "Columns",
+            Self::Pie => "Pie and donut",
+            Self::Radar => "Radar",
+            Self::Heatmap => "Heatmap",
             Self::Markdown => "Markdown",
             Self::Logs => "Log views",
             Self::Counters => "Counters",
@@ -63,6 +78,11 @@ impl Page {
     fn description(self) -> &'static str {
         match self {
             Self::Charts => "Line and column charts for trends, checkpoints, and daily activity.",
+            Self::Line => "Animated trends with a draggable range overview.",
+            Self::Columns => "Compare positive and negative day-to-day changes.",
+            Self::Pie => "Compare shares of time in a pie or donut.",
+            Self::Radar => "Compare several readings on their own axes.",
+            Self::Heatmap => "See the rhythm of activity across weeks.",
             Self::Markdown => {
                 "Render documentation with styled quotes, alerts, code, and configurable tables."
             }
@@ -82,7 +102,22 @@ impl Page {
         }
     }
 
+    const CHARTS: [Self; 5] = [
+        Self::Line,
+        Self::Columns,
+        Self::Pie,
+        Self::Radar,
+        Self::Heatmap,
+    ];
+
     fn from_hash(hash: &str) -> Self {
+        let fragment = hash.trim_start_matches('#');
+        if let Some(chart) = Self::CHARTS
+            .into_iter()
+            .find(|chart| chart.key() == fragment)
+        {
+            return chart;
+        }
         let key = hash
             .trim_start_matches('#')
             .split('/')
@@ -106,9 +141,9 @@ fn icon(path: &'static str) -> AnyView {
     .into_any()
 }
 
-fn nav_items() -> Vec<NavItem> {
+fn nav_items() -> Vec<NavTreeItem> {
     Page::ALL.into_iter().map(|page| {
-        NavItem::new(page.key(), page.title(), format!("#{}", page.key())).with_icon(match page {
+        let item = NavItem::new(page.key(), page.title(), format!("#{}", page.key())).with_icon(match page {
             Page::Charts => || icon("M3 4v16h18M6 14l4-4 4 2 6-6"),
             Page::Markdown => || icon("M4 5h16v14H4zM7 14V9l2 2.5L11 9v5M15 10v5m-2-2 2 2 2-2"),
             Page::Logs => || icon("M8 5h12M8 12h12M8 19h12M4 5h.01M4 12h.01M4 19h.01"),
@@ -118,7 +153,14 @@ fn nav_items() -> Vec<NavItem> {
             Page::Player => || icon("M4 5h16v14H4zM10 9l5 3-5 3z"),
             Page::StyleGuide => || icon("M4 5h6l2 2 2-2h6v13h-6l-2 2-2-2H4zM12 7v13"),
             Page::Themes => || icon("M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.5-3.3 1 1 0 0 1 .7-1.7h2.3A3.5 3.5 0 0 0 21 12a9 9 0 0 0-9-9zM7 11h.01M10 7h.01M15 8h.01M17 12h.01"),
-        })
+            _ => unreachable!("child pages have no rail icon"),
+        });
+        let tree = NavTreeItem::from(item);
+        if page == Page::Charts {
+            tree.with_children(Page::CHARTS.into_iter().map(|chart| NavTreeItem::from(NavItem::new(
+                chart.key(), chart.title(), format!("#{}", chart.key())
+            ))).collect())
+        } else { tree }
     }).collect()
 }
 
@@ -146,6 +188,15 @@ fn App() -> impl IntoView {
         document().set_title(&format!("{} · Aikyatchi", page.get().title()));
     });
 
+    if let Some(id) = fragment.get_untracked().strip_prefix("#style-guide/") {
+        let id = format!("style-guide/{id}");
+        request_animation_frame(move || {
+            if let Some(heading) = document().get_element_by_id(&id) {
+                heading.scroll_into_view();
+            }
+        });
+    }
+
     view! {
         <ThemeScope theme=theme class="demo-shell">
             <aside class="demo-rail">
@@ -155,7 +206,7 @@ fn App() -> impl IntoView {
                 </a>
                 <div class="demo-rail-nav">
                     <p>"Components"</p>
-                    <NavList items=nav_items() current=page_key label="Components" />
+                    <NavTree items=nav_items() current=page_key label="Components" />
                 </div>
                 <div class="demo-rail-footer">
                     <Link class="demo-docs" href="https://github.com/kouzan-org/aikyatchi/tree/main/docs">
@@ -179,7 +230,11 @@ fn App() -> impl IntoView {
                         <p>{move || page.get().description()}</p>
                     </header>
                     {move || match page.get() {
-                        Page::Charts => view! { <examples::Charts /> }.into_any(),
+                        Page::Charts | Page::Line => view! { <examples::LineExample /> }.into_any(),
+                        Page::Columns => view! { <examples::ColumnsExample /> }.into_any(),
+                        Page::Pie => view! { <examples::PieExample /> }.into_any(),
+                        Page::Radar => view! { <examples::RadarExample /> }.into_any(),
+                        Page::Heatmap => view! { <examples::HeatmapExample /> }.into_any(),
                         Page::Markdown => view! { <examples::Markdown /> }.into_any(),
                         Page::Logs => view! { <examples::Logs /> }.into_any(),
                         Page::Counters => view! { <examples::Counters /> }.into_any(),
@@ -189,7 +244,13 @@ fn App() -> impl IntoView {
                         Page::StyleGuide => {
                             const GUIDE: &str = include_str!("../../docs/style-guide.md");
                             let body = GUIDE.split_once('\n').map_or(GUIDE, |(_, body)| body);
-                            view! { <Section><Markdown source=body /></Section> }.into_any()
+                            view! {
+                                <div class="demo-doc-layout">
+                                    <DocumentationOutline page="Style guide" page_href="#style-guide"
+                                        headings=markdown_outline(body, "style-guide/") />
+                                    <Section><Markdown source=body heading_prefix="style-guide/" /></Section>
+                                </div>
+                            }.into_any()
                         }
                         Page::Themes => view! {
                             <ThemeSelector selected=theme name="demo-theme" label="Color palettes"

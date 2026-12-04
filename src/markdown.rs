@@ -1,10 +1,10 @@
-use crate::TableOptions;
+use crate::{DocHeading, TableOptions};
 use leptos::prelude::*;
 use pulldown_cmark::{
     Alignment, BlockQuoteKind, CowStr, Event, Options, Parser, Tag, TagEnd, html,
 };
 use pulldown_cmark_escape::escape_html;
-use std::{borrow::Cow, fmt::Write};
+use std::{borrow::Cow, collections::HashSet, fmt::Write};
 
 #[derive(Clone, Debug)]
 pub struct MarkdownOptions {
@@ -40,14 +40,65 @@ pub fn Markdown(
     #[prop(into)] source: Signal<String>,
     #[prop(optional, into)] options: Signal<MarkdownOptions>,
     #[prop(optional, into)] class: String,
+    #[prop(optional, into)] heading_prefix: Option<String>,
 ) -> impl IntoView {
-    let content = move || source.with(|source| options.with(|options| render(source, options)));
+    let content = move || {
+        source.with(|source| {
+            options.with(|options| render_with_headings(source, options, heading_prefix.as_deref()))
+        })
+    };
     view! { <div class=format!("ak-markdown {class}") inner_html=content></div> }
 }
 
 const EXTENSIONS: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_STRIKETHROUGH)
     .union(Options::ENABLE_TASKLISTS);
+
+/// Generate the same heading IDs as `Markdown` with the supplied `heading_prefix`.
+pub fn markdown_outline(source: &str, prefix: &str) -> Vec<DocHeading> {
+    let mut headings = Vec::new();
+    let mut seen = HashSet::new();
+    let mut active = None;
+    for event in Parser::new_ext(source, EXTENSIONS) {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => active = Some((level as u8, String::new())),
+            Event::Text(text) | Event::Code(text) => {
+                if let Some((_, label)) = &mut active {
+                    label.push_str(&text);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some((_, label)) = &mut active {
+                    label.push(' ');
+                }
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                let Some((level, label)) = active.take() else {
+                    continue;
+                };
+                let slug = label
+                    .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("-")
+                    .to_lowercase();
+                let base = format!(
+                    "{prefix}{}",
+                    if slug.is_empty() { "section" } else { &slug }
+                );
+                let mut id = base.clone();
+                let mut suffix = 2;
+                while !seen.insert(id.clone()) {
+                    id = format!("{base}-{suffix}");
+                    suffix += 1;
+                }
+                headings.push(DocHeading::new(level, id, label));
+            }
+            _ => {}
+        }
+    }
+    headings
+}
 
 fn alert_aliases(source: &str) -> Cow<'_, str> {
     let mut edits = Vec::new();
@@ -170,7 +221,12 @@ fn alert_start(kind: BlockQuoteKind, show_icon: bool) -> String {
     )
 }
 
+#[cfg(test)]
 fn render(source: &str, options: &MarkdownOptions) -> String {
+    render_with_headings(source, options, None)
+}
+
+fn render_with_headings(source: &str, options: &MarkdownOptions, prefix: Option<&str>) -> String {
     let source = if options.alerts {
         alert_aliases(source)
     } else {
@@ -186,9 +242,22 @@ fn render(source: &str, options: &MarkdownOptions) -> String {
     let mut header = false;
     let mut column = 0;
     let mut image_stack = Vec::new();
+    let mut headings = prefix.map(|prefix| markdown_outline(&source, prefix).into_iter());
     let markup = |s: &'static str| Event::Html(s.into());
     let events = Parser::new_ext(&source, extensions).map(|event| match event {
         Event::Html(text) | Event::InlineHtml(text) => Event::Text(text),
+        Event::Start(Tag::Heading { level, .. }) if headings.is_some() => {
+            let id = headings
+                .as_mut()
+                .and_then(Iterator::next)
+                .map(|heading| heading.id.into());
+            Event::Start(Tag::Heading {
+                level,
+                id,
+                classes: Vec::new(),
+                attrs: vec![("tabindex".into(), Some("-1".into()))],
+            })
+        }
         Event::Start(Tag::Link {
             link_type,
             dest_url,

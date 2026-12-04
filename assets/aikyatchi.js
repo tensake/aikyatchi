@@ -616,10 +616,12 @@ function enhanceNav(nav) {
   const underline = nav.dataset.akNav === "underline";
   const picker = nav.dataset.akNav === "picker";
   const actions = nav.hasAttribute("data-ak-nav-actions");
+  const tree = nav.classList.contains("ak-nav-tree");
   const itemSelector = "[data-ak-nav-item]";
   const items = () => Array.from(nav.querySelectorAll(picker
-    ? `:scope > ${itemSelector}` : `:scope > ul > li > ${itemSelector}`));
-  const available = (item) => item && (!picker || !item.querySelector("input:disabled"));
+    ? `:scope > ${itemSelector}` : tree ? `:scope > ul ${itemSelector}` : `:scope > ul > li > ${itemSelector}`));
+  const available = (item) => item && (!picker || !item.querySelector("input:disabled"))
+    && (!tree || !item.closest("[inert]"));
   const controller = new AbortController();
   const events = { signal: controller.signal };
   let pointed, focused, previous;
@@ -665,7 +667,7 @@ function enhanceNav(nav) {
     place();
   });
   observer.observe(nav, {
-    attributes: true, attributeFilter: picker ? ["checked", "disabled"] : ["aria-current"],
+    attributes: true, attributeFilter: picker ? ["checked", "disabled"] : tree ? ["aria-current", "inert"] : ["aria-current"],
     childList: true, subtree: true,
   });
   if (picker) {
@@ -2488,8 +2490,238 @@ function enhanceCarousel(root) {
   };
 }
 
+function enhanceOutline(nav) {
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+  let scheduled = 0;
+  let links = [];
+  let selected;
+  let preferFragment = true;
+  let fragmentScroll = 0;
+  const manual = new WeakMap();
+  const fragment = (hash) => {
+    try { return decodeURIComponent(hash.slice(1)); } catch { return ""; }
+  };
+  function sync() {
+    scheduled = 0;
+    const path = fragment(location.hash);
+    const headings = links.map(link => [link, document.getElementById(fragment(link.hash))])
+      .filter(([, heading]) => heading);
+    let active = preferFragment ? headings.find(([link]) => fragment(link.hash) === path)?.[0] : null;
+    if (!active && nav.dataset.followScroll === "true") {
+      const offset = Number(nav.dataset.scrollOffset);
+      active = headings[0]?.[0];
+      for (const [link, heading] of headings) {
+        if (heading.getBoundingClientRect().top > offset) break;
+        active = link;
+      }
+    }
+    if (!active) active = headings.find(([link]) => fragment(link.hash) === path)?.[0];
+    if (selected !== active) {
+      selected?.removeAttribute("aria-current");
+      selected = active;
+      selected?.setAttribute("aria-current", "location");
+    }
+    const currentNode = selected?.parentElement;
+    for (const node of nav.querySelectorAll("[data-ak-tree-node]")) {
+      node.toggleAttribute("data-active-branch", Boolean(currentNode && node.contains(currentNode)));
+      const branch = node.querySelector(":scope > [data-ak-branch]");
+      if (!branch) continue;
+      const automatic = !selected || node.hasAttribute("data-active-branch");
+      const open = branch.hasAttribute("data-always") || branch.contains(document.activeElement)
+        || (manual.get(branch) ?? automatic);
+      branch.inert = !open;
+      branch.toggleAttribute("data-open", open);
+      const toggle = node.querySelector(":scope > [data-ak-outline-toggle]");
+      if (toggle) {
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.hidden = false;
+      }
+    }
+  }
+  function schedule() {
+    if (!scheduled) scheduled = requestAnimationFrame(sync);
+  }
+  function rebuild() {
+    links = Array.from(nav.querySelectorAll("a[data-ak-nav-item]"));
+    schedule();
+  }
+  const observer = new MutationObserver(rebuild);
+  observer.observe(nav, { childList: true, subtree: true });
+  window.addEventListener("scroll", (event) => {
+    if (event.target !== nav && !(event.target instanceof Node && nav.contains(event.target))) {
+      if (performance.now() > fragmentScroll) preferFragment = false;
+      schedule();
+    }
+  }, { ...events, passive: true, capture: true });
+  window.addEventListener("resize", schedule, events);
+  function chooseFragment() {
+    preferFragment = true;
+    fragmentScroll = performance.now() + 180;
+    schedule();
+  }
+  window.addEventListener("hashchange", chooseFragment, events);
+  nav.addEventListener("focusout", schedule, events);
+  nav.addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-ak-outline-toggle]");
+    if (toggle) {
+      const branch = toggle.parentElement.querySelector(":scope > [data-ak-branch]");
+      if (branch) manual.set(branch, !branch.hasAttribute("data-open"));
+      schedule();
+      return;
+    }
+    const link = event.target.closest("a[data-ak-nav-item]");
+    if (link) chooseFragment();
+  }, events);
+  rebuild();
+  return () => { controller.abort(); observer.disconnect(); cancelAnimationFrame(scheduled); };
+}
+
+function enhanceChartRange(root) {
+  const track = root.querySelector("[data-ak-range-track]");
+  const startInput = root.querySelector("[data-ak-range-start]");
+  const endInput = root.querySelector("[data-ak-range-end]");
+  if (!track || !startInput || !endInput) return;
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+  let drag;
+  const change = (input, value) => {
+    if (input.valueAsNumber === value) return;
+    input.valueAsNumber = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  function shift(delta) {
+    const start = clamp(drag.start + delta, 0, drag.max - drag.width);
+    const end = start + drag.width;
+    if (start >= startInput.valueAsNumber) {
+      change(endInput, end);
+      change(startInput, start);
+    } else {
+      change(startInput, start);
+      change(endInput, end);
+    }
+  }
+  track.addEventListener("pointerdown", (event) => {
+    if (root.disabled || event.button !== 0 || event.target.matches("input")) return;
+    const start = startInput.valueAsNumber;
+    const end = endInput.valueAsNumber;
+    const max = Number(root.dataset.rangeMax);
+    if (!max || end - start >= max) return;
+    const rect = track.getBoundingClientRect();
+    const rtl = getComputedStyle(track).direction === "rtl";
+    const breadth = rect.width;
+    const position = clamp(Math.round((rtl ? rect.right - event.clientX : event.clientX - rect.left) * max / breadth), 0, max);
+    const move = position < start || position > end ? position - Math.round((start + end) / 2) : 0;
+    drag = { id: event.pointerId, x: event.clientX, start, width: end - start, max, breadth, move, rtl };
+    track.setPointerCapture(event.pointerId);
+    if (move) shift(move);
+  }, events);
+  track.addEventListener("pointermove", (event) => {
+    if (drag?.id !== event.pointerId) return;
+    const delta = Math.round((event.clientX - drag.x) * drag.max / drag.breadth);
+    shift(drag.move + (drag.rtl ? -delta : delta));
+  }, events);
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    track.addEventListener(type, (event) => { if (drag?.id === event.pointerId) drag = null; }, events);
+  }
+  return () => controller.abort();
+}
+
+function enhanceDataPlot(root) {
+  const tip = root.querySelector("[data-ak-data-tooltip]");
+  if (!tip) return;
+  const controller = new AbortController();
+  const events = { signal: controller.signal };
+  const selector = "[data-ak-data-mark]";
+  const display = floatingTooltip(tip);
+  const mark = (element) => element?.closest?.(selector);
+  let hovered, focused, tapped, active;
+  function inspect() {
+    const next = tapped ?? hovered ?? focused;
+    if (active !== next) {
+      active?.removeAttribute("data-inspected");
+      active = next;
+      if (active) {
+        active.setAttribute("data-inspected", "");
+        const title = document.createElement("strong");
+        title.textContent = active.dataset.heading;
+        tip.replaceChildren(title);
+        if (active.dataset.detail) {
+          const detail = document.createElement("small");
+          detail.textContent = active.dataset.detail;
+          tip.append(detail);
+        }
+      }
+    }
+    display(Boolean(active));
+    if (active) positionTooltip(tip, active.getBoundingClientRect());
+  }
+  root.addEventListener("pointerover", (event) => {
+    if (event.pointerType === "touch") return;
+    hovered = mark(event.target);
+    tapped = null;
+    inspect();
+  }, events);
+  root.addEventListener("pointerout", (event) => {
+    if (event.pointerType !== "touch" && mark(event.target) === hovered) {
+      hovered = mark(event.relatedTarget);
+      inspect();
+    }
+  }, events);
+  root.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch") return;
+    const next = mark(event.target);
+    hovered = null;
+    tapped = tapped === next ? null : next;
+    inspect();
+  }, events);
+  document.addEventListener("pointerdown", (event) => {
+    if (tapped && !root.contains(event.target)) { tapped = null; inspect(); }
+  }, events);
+  root.addEventListener("focusin", (event) => {
+    focused = event.target.matches(":focus-visible") ? mark(event.target) : null;
+    inspect();
+  }, events);
+  root.addEventListener("focusout", () => { focused = null; inspect(); }, events);
+  root.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      hovered = focused = tapped = null;
+      inspect();
+      return;
+    }
+    if (root.dataset.akDataPlot !== "heatmap") return;
+    const current = mark(event.target);
+    if (!current) return;
+    const inline = getComputedStyle(root).direction === "rtl" ? -1 : 1;
+    const movement = { ArrowLeft: [0, -inline], ArrowRight: [0, inline], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[event.key];
+    if (!movement) return;
+    event.preventDefault();
+    const row = Number(current.dataset.row) + movement[0];
+    const column = Number(current.dataset.column) + movement[1];
+    const next = root.querySelector(`${selector}[data-row="${row}"][data-column="${column}"]`);
+    if (next) {
+      current.tabIndex = -1;
+      next.tabIndex = 0;
+      next.focus();
+    }
+  }, events);
+  window.addEventListener("scroll", () => { if (active) inspect(); }, { ...events, passive: true, capture: true });
+  window.addEventListener("resize", inspect, events);
+  const observer = new MutationObserver(() => {
+    if (hovered && !root.contains(hovered)) hovered = null;
+    if (focused && !root.contains(focused)) focused = null;
+    if (tapped && !root.contains(tapped)) tapped = null;
+    inspect();
+  });
+  observer.observe(root, { childList: true, subtree: true });
+  return () => { controller.abort(); observer.disconnect(); display(false); };
+}
+
 const selector = [
   "[data-ak-chart]",
+  "[data-ak-chart-range]",
+  "[data-ak-outline]",
+  "[data-ak-data-plot]",
   "[data-ak-tooltip-anchor]",
   "[data-ak-pie]",
   "[data-ak-tip-text]",
@@ -2515,6 +2747,9 @@ const mounted = new WeakMap();
 function mount(root) {
   if (mounted.has(root)) return;
   const clean = root.hasAttribute("data-ak-chart") ? enhanceChart(root)
+    : root.hasAttribute("data-ak-chart-range") ? enhanceChartRange(root)
+    : root.hasAttribute("data-ak-outline") ? enhanceOutline(root)
+    : root.hasAttribute("data-ak-data-plot") ? enhanceDataPlot(root)
     : root.matches("[data-ak-tooltip-anchor], [data-ak-tip-text]") ? enhanceTooltip(root)
     : root.hasAttribute("data-ak-pie") ? enhancePie(root)
     : root.hasAttribute("data-ak-search") ? enhanceSearch(root)

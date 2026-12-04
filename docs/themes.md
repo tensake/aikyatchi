@@ -125,3 +125,11 @@ Set these custom properties on the component class or a themed ancestor.
 | `SearchInput` | `--ak-search-color`, `--ak-search-bg`, `--ak-search-active-bg`, `--ak-search-focus-bg`, `--ak-search-border`, `--ak-search-active-border`, `--ak-search-radius`, `--ak-search-history-height` |
 | `Carousel` | `--ak-carousel-arrow-size` and the `.ak-carousel-arrow`, `.ak-carousel-track` class hooks |
 | `Tooltip` and chart/player tooltip surfaces | `--ak-tooltip-bg`, `--ak-tooltip-color`, `--ak-tooltip-radius`, `--ak-tooltip-padding`, `--ak-tooltip-size`, `--ak-tooltip-weight`, `--ak-tooltip-shadow`, `--ak-tooltip-max-width` for floating surfaces |
+
+
+| Component | Additional CSS hooks |
+| --- | --- |
+| `NavTree`, `DocumentationOutline` | `--ak-tree-indent`, `--ak-tree-gap`, `--ak-tree-rail`, `--ak-tree-active-rail`, `--ak-tree-duration` |
+| Chart range overview | `--ak-chart-range-height`. The overview and handles inherit the chart color. |
+| `RadarChart` | `--ak-radar-label-size`. Use `RadarOptions` for plot size and motion. |
+| `HeatmapChart` | `--ak-heat-value-color`, `--ak-heat-value-size`. Use `HeatmapOptions` for sizes and colors. |

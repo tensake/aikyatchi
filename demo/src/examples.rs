@@ -20,7 +20,7 @@ fn immersion_point(index: usize) -> ChartPoint {
 }
 
 #[component]
-pub fn Charts() -> impl IntoView {
+pub fn LineExample() -> impl IntoView {
     let days = RwSignal::new(14_usize);
     let ranges = [7, 14, 30]
         .into_iter()
@@ -65,18 +65,44 @@ pub fn Charts() -> impl IntoView {
         "right" => LegendPlacement::Right,
         _ => LegendPlacement::Bottom,
     });
-    let donut = RwSignal::new(true);
-    let pie_options = Signal::derive(move || PieOptions {
-        hole: if donut.get() { 0.62 } else { 0.0 },
-        unit: " h".into(),
-        legend: legend_position.get(),
-        ..Default::default()
-    });
-    let mut listening = PieSlice::new("listening", "Listening", 26.5);
-    listening.detail = Some("Podcasts and shows".into());
-    let mut read = PieSlice::new("reading", "Reading", 14.0);
-    read.symbol = LegendSymbol::Square;
-    let slices = vec![listening, read, PieSlice::new("review", "Review", 6.5)];
+    view! {
+            <Section class="demo-chart-card">
+                <div class="demo-card-heading">
+                    <div>
+                        <h2>"Immersion over time"</h2>
+                        <p>"Daily listening and reading hours"</p>
+                    </div>
+                    <SegmentedPicker name="chart-range" label="Chart range" size=ButtonSize::Small
+                        items=ranges
+                        selected=Signal::derive(move || days.get().to_string())
+                        on_change=Callback::new(move |value: String| {
+                            if let Ok(range) = value.parse() { days.set(range); }
+                        }) />
+                </div>
+                <div class="demo-chart-summary">
+                    <div>
+                        <strong><Counter value=total options=CounterOptions {
+                            decimals: 1, suffix: " h".into(), ..Default::default()
+                        } /></strong>
+                        <span>"Total in preset"</span>
+                    </div>
+                </div>
+                <LineChart label="Immersion over time" points=visible options=line_options series=reading
+                    series_label="Total immersion" legend=legend_position range=ChartRangeOptions { minimum_points: 4, ..Default::default() } />
+                <div class="ak-cluster demo-chart-shape">
+                    <SegmentedPicker name="chart-legend" label="Legend position" size=ButtonSize::Small
+                        items=vec![PickerItem::new("bottom", "Bottom"), PickerItem::new("top", "Top"),
+                            PickerItem::new("left", "Left"), PickerItem::new("right", "Right")]
+                        selected=legend on_change=Callback::new(move |value| legend.set(value)) />
+                    <Checkbox label="Step line" checked=shape
+                        on_change=Callback::new(move |checked| shape.set(checked)) />
+                </div>
+            </Section>
+    }
+}
+
+#[component]
+pub fn ColumnsExample() -> impl IntoView {
     let delta = (23..30)
         .map(|index| {
             let mut point = immersion_point(index);
@@ -103,47 +129,112 @@ pub fn Charts() -> impl IntoView {
         ..Default::default()
     };
     view! {
-        <div class="demo-example-stack">
-            <Section class="demo-chart-card">
-                <div class="demo-card-heading">
-                    <div>
-                        <h2>"Immersion over time"</h2>
-                        <p>"Daily listening and reading hours"</p>
-                    </div>
-                    <SegmentedPicker name="chart-range" label="Chart range" size=ButtonSize::Small
-                        items=ranges
-                        selected=Signal::derive(move || days.get().to_string())
-                        on_change=Callback::new(move |value: String| {
-                            if let Ok(range) = value.parse() { days.set(range); }
-                        }) />
-                </div>
-                <div class="demo-chart-summary">
-                    <div>
-                        <strong><Counter value=total options=CounterOptions {
-                            decimals: 1, suffix: " h".into(), ..Default::default()
-                        } /></strong>
-                        <span>"Total in range"</span>
-                    </div>
-                </div>
-                <LineChart label="Immersion over time" points=visible options=line_options series=reading
-                    series_label="Total immersion" legend=legend_position />
-                <div class="ak-cluster demo-chart-shape">
-                    <SegmentedPicker name="chart-legend" label="Legend position" size=ButtonSize::Small
-                        items=vec![PickerItem::new("bottom", "Bottom"), PickerItem::new("top", "Top"),
-                            PickerItem::new("left", "Left"), PickerItem::new("right", "Right")]
-                        selected=legend on_change=Callback::new(move |value| legend.set(value)) />
-                    <Checkbox label="Step line" checked=shape
-                        on_change=Callback::new(move |checked| shape.set(checked)) />
-                </div>
+            <Section title="Day-to-day change" description="Hours gained or lost compared with the previous day">
+                <ColumnChart label="Day-to-day change" points=delta options=column_options />
             </Section>
+    }
+}
+
+#[component]
+pub fn PieExample() -> impl IntoView {
+    let donut = RwSignal::new(true);
+    let pie_options = Signal::derive(move || PieOptions {
+        hole: if donut.get() { 0.62 } else { 0.0 },
+        unit: " h".into(),
+        ..Default::default()
+    });
+    let mut listening = PieSlice::new("listening", "Listening", 26.5);
+    listening.detail = Some("Podcasts and shows".into());
+    let mut read = PieSlice::new("reading", "Reading", 14.0);
+    read.symbol = LegendSymbol::Square;
+    let slices = vec![listening, read, PieSlice::new("review", "Review", 6.5)];
+    view! {
             <Section title="Immersion by activity">
                 <Checkbox label="Donut chart" checked=donut on_change=Callback::new(move |checked| donut.set(checked)) />
                 <PieChart label="Immersion by activity" slices=slices options=pie_options />
             </Section>
-            <Section title="Day-to-day change" description="Hours gained or lost compared with the previous day">
-                <ColumnChart label="Day-to-day change" points=delta options=column_options />
-            </Section>
-        </div>
+    }
+}
+
+#[component]
+pub fn RadarExample() -> impl IntoView {
+    let axes = [
+        ("reading", "Reading"),
+        ("listening", "Listening"),
+        ("recall", "Recall"),
+        ("writing", "Writing"),
+        ("speaking", "Speaking"),
+        ("review", "Review"),
+    ]
+    .map(|(key, label)| RadarAxis::new(key, label, 100.0))
+    .to_vec();
+    let series = vec![
+        RadarSeries::new(
+            "This month",
+            [
+                ("reading", 82.0),
+                ("listening", 94.0),
+                ("recall", 69.0),
+                ("writing", 55.0),
+                ("speaking", 74.0),
+                ("review", 88.0),
+            ],
+            "var(--ak-accent)",
+        ),
+        RadarSeries::new(
+            "Last month",
+            [
+                ("reading", 68.0),
+                ("listening", 82.0),
+                ("recall", 61.0),
+                ("writing", 46.0),
+                ("speaking", 60.0),
+                ("review", 71.0),
+            ],
+            "var(--ak-success)",
+        ),
+    ];
+    view! {
+        <Section title="Practice balance" description="Compare scores out of 100 across six activities.">
+            <RadarChart label="Practice balance by month" axes=axes series=series />
+        </Section>
+    }
+}
+
+#[component]
+pub fn HeatmapExample() -> impl IntoView {
+    let columns = (0..22)
+        .map(|week| HeatmapCategory::new(week.to_string(), format!("W{}", week + 1)))
+        .collect::<Vec<_>>();
+    let rows = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        .into_iter()
+        .map(|day| HeatmapCategory::new(day, day))
+        .collect::<Vec<_>>();
+    let cells = columns
+        .iter()
+        .enumerate()
+        .flat_map(|(week, column)| {
+            rows.iter().enumerate().filter_map(move |(day, row)| {
+                let n = (week * 23 + day * 11 + week * day * 13) % 41;
+                (n % 11 != 0).then(|| {
+                    HeatmapCell::new(
+                        column.key.clone(),
+                        row.key.clone(),
+                        if n < 7 {
+                            0.0
+                        } else {
+                            (n * 3 + week).min(125) as f64
+                        },
+                    )
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    view! {
+        <Section title="Study calendar" description="Minutes studied by weekday over 22 weeks.">
+            <HeatmapChart label="Study minutes by week and weekday" columns=columns rows=rows cells=cells
+                options=HeatmapOptions { minimum: Some(0.0), maximum: Some(125.0), unit: " min".into(), ..Default::default() } />
+        </Section>
     }
 }
 
