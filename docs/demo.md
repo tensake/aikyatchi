@@ -4,6 +4,8 @@ The demo is a standalone Leptos CSR crate in this workspace. It uses the same ex
 
 ## Run it
 
+From the repository root, with Rust, Bash, Python 3 and `npx` installed:
+
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install --locked wasm-bindgen-cli --version 0.2.130

@@ -1,63 +1,84 @@
-# Aikyatchi
+<p align="center">
+  <img src="docs/images/aikyatchi.svg" width="84" alt="">
+</p>
+<h1 align="center">Aikyatchi</h1>
+<p align="center">
+  <strong>An eye-catching Leptos component library</strong><br>
+  Charts, media controls and everyday UI for Leptos 0.8.
+</p>
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/components.md">Components</a> ·
+  <a href="docs/themes.md">Themes</a> ·
+  <a href="docs/demo.md">Run the demo</a> ·
+  <a href="docs/integration.md">Integration</a>
+</p>
 
-Aikyatchi is a Leptos 0.8 UI library for dashboards, learning trackers, and media apps. It brings the shared interface patterns from Shinchoku and Miiru into one crate.
+<picture>
+  <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/showcase.gif">
+  <img src="docs/images/showcase.png" width="100%" alt="Aikyatchi’s demo switches from 14 to 30 days of study, inspects a point on the line chart, then opens the donut and radar charts.">
+</picture>
 
-- Multi-line and column charts with shared inspection, animated updates, and configurable legends and a draggable range overview
-- Animated pie, donut, radar, and heatmap charts with keyboard inspection and data tables
-- Compact event logs and counters with independently rolling digits
-- Sidebar navigation with expandable trees, report links, and document outlines that track reading position
-- Responsive tables and Markdown documentation with theme-aware GitHub alerts
-- Segmented pickers, sliders, animated progress bars, and configurable loading spinners
-- Buttons, links, checkboxes, sections, fields, badges, status messages, and layout styles
-- Search with recent queries, scroll-snap carousels, and configurable tooltips
-- A native theme selector with 13 palettes and live previews
+Switch from two weeks to a month. The chart redraws, the counter rolls
+to the new total and the data table updates. All three follow the same
+Leptos signal. [See the example](demo/src/examples.rs#L24-L108).
 
-## Use it in a Leptos app
+- **[Dashboards](docs/components.md#charts)** · Plot trends and forecasts,
+  inspect a heatmap or compare series on a radar chart.
+- **[Media players](docs/components.md#media-player)** · Combine a segmented
+  timeline, volume controls and a transcript sidebar. Let listeners
+  rearrange the controls.
+- **[Everyday UI](docs/components.md#primitives)** · Build forms, navigation,
+  search and activity logs with [13 scoped themes](docs/themes.md#palette-keys).
+
+## Quick start
+
+Add Aikyatchi to an existing Leptos 0.8 app. Keep your app’s `ssr`, `csr`
+or `hydrate` feature selection.
 
 ```toml
 [dependencies]
-aikyatchi = { git = "https://github.com/tensake/aikyatchi" }
+aikyatchi = { git = "https://github.com/tensake/aikyatchi", tag = "v0.1.0" }
 ```
 
-Keep your app's existing Leptos feature selection. Aikyatchi also exposes matching `ssr`, `csr`, and `hydrate` features for forwarding from your app. Serve [aikyatchi.css](assets/aikyatchi.css) and [aikyatchi.js](assets/aikyatchi.js), and place your components inside `<ThemeScope>`. The Rust constants `STYLESHEET` and `BROWSER_MODULE` embed the same assets for servers that prefer to serve them directly.
+Serve `aikyatchi::STYLESHEET` as CSS at `/assets/aikyatchi.css` or copy
+[the file](https://github.com/tensake/aikyatchi/blob/v0.1.0/assets/aikyatchi.css)
+into your static assets. Load it once in your page head:
+
+```html
+<link rel="stylesheet" href="/assets/aikyatchi.css">
+```
+
+Wrap a component or a whole page in `ThemeScope`:
 
 ```rust
-use aikyatchi::{Button, Section, ThemeId, ThemeScope};
+use aikyatchi::{ChartPoint, LineChart, Section, ThemeId, ThemeScope};
 use leptos::prelude::*;
 
 #[component]
-fn Dashboard() -> impl IntoView {
+fn ReadingChart() -> impl IntoView {
+    let points = vec![
+        ChartPoint::new("mon", "Mon", 24.0),
+        ChartPoint::new("tue", "Tue", 16.0),
+        ChartPoint::new("wed", "Wed", 42.0),
+    ];
+
     view! {
         <ThemeScope theme=ThemeId::CatppuccinMocha>
-            <Section title="Dashboard">
-                <Button>"Add session"</Button>
+            <Section title="Reading this week">
+                <LineChart label="Minutes read per day" points=points />
             </Section>
         </ThemeScope>
     }
 }
 ```
 
-## Demo
+The server-rendered chart needs no JavaScript. Add the
+[optional browser module](docs/integration.md#load-the-assets) for tooltips,
+keyboard inspection and animated updates without WebAssembly.
+On hydrated pages, load it after hydration. [Compare asset sizes](docs/integration.md#browser-asset-sizes).
 
-Install the WebAssembly target and the `wasm-bindgen-cli` version recorded in [Cargo.lock](Cargo.lock). The build script also uses Bash and Python 3.
+---
 
-```sh
-rustup target add wasm32-unknown-unknown
-cargo install --locked wasm-bindgen-cli --version 0.2.130
-./demo/build.sh
-npx --yes serve demo/dist --listen tcp://127.0.0.1:8080
-```
-
-Open [the local demo](http://127.0.0.1:8080/). The left rail links to each component group. Use `./demo/build.sh --debug` for shorter build times during development.
-
-## Documentation
-
-- [Documentation index](docs/README.md)
-- [Component reference](docs/components.md)
-- [Style guide](docs/style-guide.md)
-- [Themes and styling](docs/themes.md)
-- [Shinchoku and Miiru integration](docs/integration.md)
-- [Demo examples](docs/demo.md)
-- [Agent and contributor guide](AGENTS.md)
-
-Licensed under the [GNU General Public License, version 3](LICENSE).
+[Documentation](docs/README.md) · [Style guide](docs/style-guide.md) ·
+[Contributing](AGENTS.md) · [GPL-3.0-only](LICENSE)

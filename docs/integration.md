@@ -23,6 +23,17 @@ The browser module scans initial markup and enhances mounted components as they 
 
 `SearchInput` can submit directly to the server. Its enhancement adds optional recent searches without requiring hydration. The carousel is a regular scrollable list before enhancement. Pie, line, and column charts render their SVG, legend, and optional data table in the response. Load the browser module for chart inspection and motion, search history, carousel buttons, and tooltips.
 
+### Browser asset sizes
+
+These are the complete [v0.1.0 assets](https://github.com/tensake/aikyatchi/tree/v0.1.0/assets), compressed separately with gzip at level 9.
+
+| Asset | Original | Gzipped |
+| --- | ---: | ---: |
+| `aikyatchi.css` | 128.1 KiB | 21.9 KiB |
+| `aikyatchi.js` (optional) | 118.6 KiB | 27.5 KiB |
+
+Rendering just one component does not shrink these shared files. To keep a server-rendered page small, start with the stylesheet and add the module only on pages that need its interactions. These figures exclude your HTML, any Leptos WebAssembly bundle and the demo’s media files. They measure download size, not server memory.
+
 ## Shinchoku
 
 - Use Leptos `ssr` and render with your existing page shell. Load the browser module once in the shell. Client-side Leptos event props require a hydrated build. The segmented picker and slider can submit native form values on SSR-only routes. Plain forms and links work in SSR-only routes.
