@@ -201,7 +201,7 @@ fn App() -> impl IntoView {
         <ThemeScope theme=theme class="demo-shell">
             <aside class="demo-rail">
                 <a href="#charts" class="demo-brand" aria-label="Aikyatchi home">
-                    <span class="demo-mark">{icon("m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5")}</span>
+                    <img class="demo-mark" src="./aikyatchi-logo.svg" width="36" height="36" alt="" />
                     <span><strong>"aikyatchi"</strong><small>"Leptos UI library"</small></span>
                 </a>
                 <div class="demo-rail-nav">

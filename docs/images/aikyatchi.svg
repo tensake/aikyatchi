@@ -1,10 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
-  <title>Aikyatchi</title>
-  <rect width="96" height="96" rx="24" fill="#1e1e2e"/>
-  <path d="M17 53 48 71 79 53" fill="none" stroke="#89b4fa" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
-  <path d="M23 67 48 81 73 67" fill="none" stroke="#94e2d5" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
-  <path d="M11 39Q48-6 85 39Q48 84 11 39Z" fill="#cba6f7"/>
-  <circle cx="48" cy="39" r="17" fill="#1e1e2e"/>
-  <path d="M48 26Q50 37 61 39Q50 41 48 52Q46 41 35 39Q46 37 48 26Z" fill="#f5e0dc"/>
-  <circle cx="58" cy="29" r="2.5" fill="#f5e0dc"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 92" role="img" aria-labelledby="title description">
+ <title id="title">Aikyatchi Starcut</title>
+ <desc id="description">A pink, asymmetric four-point star with a rising diagonal cut on a rounded plum tile.</desc>
+ <defs>
+  <path id="star" fill="currentColor" fill-rule="evenodd" d="M135 5c2-3 7-2 7 2l-1 76q0 15 13 19l65 19c4 1 4 6 0 7l-73 18q-17 4-23 20l-26 66c-2 4-7 3-7-1l1-68q0-13-13-17l-64-20c-4-1-4-6 0-7l70-21q13-4 19-17Z"/>
+  <mask id="star-mask">
+   <rect width="230" height="240" fill="white"/>
+   <path d="M40 171 192 67" fill="none" stroke="black" stroke-width="14" stroke-linecap="round"/>
+  </mask>
+  <g id="cut" mask="url(#star-mask)"><use href="#star"/></g>
+ </defs>
+ <rect width="92" height="92" rx="22" fill="#28132F"/>
+ <g transform="translate(15 14) scale(.27)" color="#FFAFD0"><use href="#cut"/></g>
 </svg>
