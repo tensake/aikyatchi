@@ -26,5 +26,6 @@ mkdir -p demo/dist
 "${WASM_BINDGEN:-wasm-bindgen}" --target web --no-typescript --out-dir demo/dist \
   "$target_dir/wasm32-unknown-unknown/$profile/aikyatchi-demo.wasm"
 cp demo/index.html demo/boot.js demo/demo.css demo/player-sample.webm assets/aikyatchi.css assets/aikyatchi.js demo/dist/
+cp docs/images/aikyatchi.svg demo/dist/aikyatchi-logo.svg
 mkdir -p demo/dist/music
 cp demo/music/*.mp3 demo/dist/music/

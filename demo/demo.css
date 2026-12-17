@@ -25,17 +25,11 @@ body { margin: 0; }
   line-height: 1.17;
 }
 .demo-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 2.25rem;
   height: 2.25rem;
   flex: none;
-  color: var(--ak-accent);
-  background: var(--ak-accent-soft);
-  border: 1px solid color-mix(in srgb, var(--ak-accent) 26%, var(--ak-border));
-  border-radius: .62rem;
 }
-.demo-mark svg { width: 1.26rem; height: 1.26rem; }
 .demo-brand strong { display: block; font-size: 1.08rem; letter-spacing: -.045em; font-weight: 720; }
 .demo-brand small { display: block; margin-block-start: .25rem; color: var(--ak-muted); font-size: .72rem; }
 .demo-rail-nav { margin-block-start: 2.45rem; }
