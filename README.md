@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/aikyatchi.svg" width="84" alt="">
+  <img src="docs/images/starcut-readme.png" width="84" height="84" alt="Aikyatchi Starcut logo">
 </p>
 <h1 align="center">Aikyatchi</h1>
 <p align="center">
